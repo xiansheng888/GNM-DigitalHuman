@@ -57,7 +57,8 @@ def retrieve(lib, base, question, previous='', limit=5, include_examples=False):
     return [r for r in results if r['score']>=best*.56][:limit]
 
 
-def generate(base, question, previous, excerpts):
+def completion(messages, **options):
+    # Both entry points consume the same server-side account and rate limit.
     with lock:
         now=time.monotonic()
         while budget and now-budget[0]>60:
@@ -65,16 +66,49 @@ def generate(base, question, previous, excerpts):
         if len(budget)>=12:
             return None
         budget.append(now)
-    context=dict(question=redact(question), previous=redact(previous), excerpts=excerpts)
-    messages=[dict(role='system',content=EXPERTS[base]+'请用适合口头讲解的简短中文，一般不超过 180 字。\n'+SYSTEM),
-              dict(role='user',content=json.dumps(context,ensure_ascii=False))]
-    payload=dict(model=MODEL,messages=messages,temperature=0,max_tokens=650,
-                 thinking={'type':'disabled'},response_format={'type':'json_object'})
+    payload=dict(model=MODEL,messages=messages,thinking={'type':'disabled'},**options)
     req=Request('https://api.deepseek.com/chat/completions',json.dumps(payload).encode(),
                 {'Authorization':'Bearer '+KEY,'Content-Type':'application/json'})
     with build_opener(NoRedirect).open(req,timeout=40) as res:
-        data=json.load(res)
-    return json.loads(data['choices'][0]['message']['content'])
+        return json.load(res)['choices'][0]
+
+
+PERSONAS = (("霜白","温和细致"), ("赤铜","简洁务实"), ("靛蓝","活泼有创意"))
+
+
+def chat(avatar, turns):
+    if not KEY:
+        return dict(error="服务器未配置 DeepSeek 密钥，请联系管理员")
+    name, style = PERSONAS[avatar]
+    prompt = (f"你是棱镜工作室的数字人助手{name}，说话{style}。"
+              "使用用户的语言，默认中文。直接回答，通常不超过120字，用纯文本。"
+              "你仅收到文字，不要声称能看到、听到用户或执行外部操作。")
+    messages = [dict(role="system", content=prompt)]
+    messages.extend(dict(role="assistant" if i % 2 else "user", content=item)
+                    for i, item in enumerate(turns))
+    try:
+        choice = completion(messages, max_tokens=480)
+        if choice is None:
+            return dict(error="发送过于频繁，请稍后再试")
+        answer = choice["message"]["content"].strip()
+        if not answer:
+            return dict(error="没有收到正文，请重试")
+        if choice.get("finish_reason") == "length" or len(answer)>1200:
+            answer = answer[:1180]+"…（可发送“继续”）"
+        return dict(reply=answer)
+    except HTTPError as exc:
+        reason = {401:"服务器密钥无效",402:"额度不足",429:"请求频繁",400:"请检查模型配置"}
+        return dict(error="DeepSeek "+reason.get(exc.code,"服务暂不可用")+" "+str(exc.code))
+    except (OSError,ValueError,IndexError,KeyError,TypeError,AttributeError):
+        return dict(error="服务器未取得有效的 DeepSeek 回复，请稍后再试")
+
+
+def generate(base, question, previous, excerpts):
+    context=dict(question=redact(question), previous=redact(previous), excerpts=excerpts)
+    messages=[dict(role='system',content=EXPERTS[base]+'请用适合口头讲解的简短中文，一般不超过 180 字。\n'+SYSTEM),
+              dict(role='user',content=json.dumps(context,ensure_ascii=False))]
+    choice=completion(messages,temperature=0,max_tokens=650,response_format={'type':'json_object'})
+    return None if choice is None else json.loads(choice['message']['content'])
 
 
 def compact(text):

@@ -1,6 +1,6 @@
 """Single-user knowledge service for the local workstation."""
 from library import Library, BASES
-from answers import KEY, WARNING, ask, retrieve
+from answers import KEY, WARNING, ask, chat, retrieve
 from pathlib import Path
 from typing import Literal
 from contextlib import asynccontextmanager
@@ -10,7 +10,7 @@ import webbrowser
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 PORT=18643
@@ -54,6 +54,25 @@ class Question(BaseModel):
     previous:str=Field(default='',max_length=360)
 
 
+class FreeChat(BaseModel):
+    model_config=ConfigDict(str_strip_whitespace=True,extra='forbid',strict=True)
+    avatar:int=Field(ge=0,le=2)
+    turns:list[str]=Field(min_length=1,max_length=13)
+
+    @field_validator('turns')
+    @classmethod
+    def validate_turns(cls, items):
+        if len(items)%2 != 1 or any(not 0 < len(item) <= (1200 if i%2 else 500)
+                                    for i,item in enumerate(items)):
+            raise ValueError('请交替提交问题和回答，最后一项为问题')
+        return items
+
+
+@app.post('/api/chat')
+def free_chat(q:FreeChat):
+    return chat(q.avatar,q.turns)
+
+
 @app.get('/')
 def home():
     return FileResponse(Path(__file__).with_name('index.html'))
@@ -61,7 +80,7 @@ def home():
 
 @app.get('/api/health')
 def health():
-    return dict(service='prism-knowledge',ready=True)
+    return dict(service='prism-knowledge',ready=True,chat=True)
 
 
 @app.get('/api/status')

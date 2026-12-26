@@ -9,7 +9,11 @@
 * Prism UI 由 Google Fonts Noto Sans SC 裁剪并固定为 500 字重，SIL OFL 1.1 见 BuildTemplate/Assets/StreamingAssets/PrismUI-OFL.txt。
 * Android C++ 共享运行库取自 Google NDK r28c (28.2.13676358) 的 ARM64 目录，原始库 SHA256 为 ab4e6c71b96b851de45a8a9bd86369e7dbc2130a44b3b4520564be94847910f2，见 Tools/ndk_runtime.py。Unity 本身继续使用随附的 NDK 编译。
 
-* Android 独立语音对话使用 Vosk Android 0.3.47（https://repo.maven.apache.org/maven2/com/alphacephei/vosk-android/0.3.47/）中的 arm64-v8a/libvosk.so 和 Vosk 中文小模型 vosk-model-small-cn-0.22（https://alphacephei.com/vosk/models/vosk-model-small-cn-0.22.zip）。Vosk 项目及该模型许可为 Apache-2.0，参见 https://github.com/alphacep/vosk-api 和 https://alphacephei.com/vosk/models 。本项目自行实现 JNI 绑定、Android 密钥导入和界面。Windows 端依赖本机 faster-whisper 和微软系统语音，不将本机语音引擎打包。DeepSeek 为联网服务，需用户自行配置账户密钥。
+* Android 本地语音使用Vosk Android 0.3.47（https://repo.maven.apache.org/maven2/com/alphacephei/vosk-android/0.3.47/）中的 arm64-v8a/libvosk.so 和 Vosk 中文小模型 vosk-model-small-cn-0.22（https://alphacephei.com/vosk/models/vosk-model-small-cn-0.22.zip）。Vosk 项目及该模型许可为 Apache-2.0，参见 https://github.com/alphacep/vosk-api 和 https://alphacephei.com/vosk/models 。本项目自行实现 JNI 绑定和界面。系统语音由操作系统提供。DeepSeek 密钥仅在知识库服务器上配置。
+
+* Windows 使用 [whisper.cpp v1.8.2](https://github.com/ggml-org/whisper.cpp/tree/v1.8.2) 静态链接的 CPU 识别插件，关闭 OpenMP，在构建副本中隐藏断言的绝对路径。使用 [Whisper Small 多语言 Q5_1 模型](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small-q5_1.bin)，SHA-256 为 ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb。许可文本在 WindowsVoice/LICENSE.txt，随 Windows 版一同分发。
+
+* [Silero VAD 5.1.2](https://huggingface.co/ggml-org/whisper-vad) 用于客户端本地人声检测，模型校验见 WindowsVoice/prepare.ps1，MIT 许可随 Windows 版提供。
 
 * 下列文本随构建副本一起放入 StreamingAssets。MediaPipe、Vosk 和模型使用 Apache-2.0，附 MediaPipe 许可文本及通知。Google.Protobuf.dll 3.20.0 及 System.Runtime.CompilerServices.Unsafe.dll 的许可文本分别取自 https://github.com/protocolbuffers/protobuf/blob/v3.20.0/LICENSE 和 https://github.com/dotnet/corefx/blob/v2.1.0/LICENSE.TXT 。
 

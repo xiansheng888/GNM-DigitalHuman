@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -15,7 +14,6 @@ namespace DigitalHuman
         [Serializable] sealed class Query
         {
             public int avatar;
-            public bool read;
             public string[] turns;
         }
         [Serializable] sealed class Recording { public string audio; }
@@ -46,55 +44,17 @@ namespace DigitalHuman
         int lastRate;
         bool deferred, replaying;
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-        string serviceFolder;
-        System.Diagnostics.Process ownedService;
-        readonly object serviceLock = new object();
-        bool quitting;
-
+        WindowsSpeech windowsSpeech;
 #endif
         void OnDestroy()
         {
             request?.Cancel();
             request?.Dispose();
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-            lock(serviceLock)
-            {
-                quitting=true;
-                if(ownedService==null)return;
-                try { if(!ownedService.HasExited)ownedService.Kill(); }
-                catch(InvalidOperationException) {}
-                finally { ownedService.Dispose(); }
-            }
+            windowsSpeech?.Dispose();
 #endif
         }
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-        TcpClient ConnectVoice()
-        {
-            for(int i=0;i<32;i++)
-            {
-                var client=new TcpClient();
-                try { client.Connect("127.0.0.1",18642); return client; }
-                catch(SocketException) { client.Close(); }
-                lock(serviceLock)
-                {
-                    if(quitting)throw new IOException();
-                    if(i==0 && (ownedService==null || ownedService.HasExited))
-                    {
-                        ownedService?.Dispose();
-                        var start=new System.Diagnostics.ProcessStartInfo("python.exe","-u dialogue.py"){
-                            WorkingDirectory=serviceFolder, UseShellExecute=false, CreateNoWindow=true
-                        };
-                        ownedService=System.Diagnostics.Process.Start(start);
-                    }
-                    if(ownedService!=null && ownedService.HasExited && i>2)break;
-                }
-                System.Threading.Thread.Sleep(150);
-            }
-            throw new IOException();
-        }
-
-#endif
         void Replay()
         {
             if(capturing || acquiring || pending!=null)return;
@@ -102,11 +62,13 @@ namespace DigitalHuman
             deferred=false;
             if(!string.IsNullOrEmpty(lastAudio)){PlayReply();return;}
             var text=conversation.Count==0 ? Greeting() : conversation[conversation.Count-1];
-            string payload=JsonUtility.ToJson(new Narration{narrate=text.Substring(0,Math.Min(320,text.Length))});
+            int end=Math.Min(320,text.Length);
+            if(end>0 && char.IsHighSurrogate(text[end-1]))end--;
+            string spoken=text.Substring(0,end);
             replaying=true;
             composer.interactable=false;
             info.text="正在准备本地朗读…";
-            pending=Task.Run(()=>RequestReply(payload));
+            pending=Task.Run(()=>LocalVoice(spoken,null));
         }
 
         void PlayReply()
@@ -137,9 +99,11 @@ namespace DigitalHuman
             heading = Label("",16,7,190,54,18,Accent,dialog);
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 #if UNITY_EDITOR
-            serviceFolder=Path.GetFullPath(Path.Combine(Application.dataPath,"../../Tools"));
+            windowsSpeech=new WindowsSpeech(Path.GetFullPath(Path.Combine(Application.dataPath,"../../Tools/WindowsVoice")),
+                Path.GetFullPath(Path.Combine(Application.dataPath,"../../Models")));
 #else
-            serviceFolder=Path.GetFullPath(Path.Combine(Application.dataPath,"../VoiceService"));
+            var folder=Path.GetFullPath(Path.Combine(Application.dataPath,"../VoiceService"));
+            windowsSpeech=new WindowsSpeech(folder,folder);
 #endif
 #endif
             Choice("重播",204,8,88,Replay,()=>replaying,dialog);
@@ -162,7 +126,15 @@ namespace DigitalHuman
                 if(pending==null && !capturing)automatic=!automatic;
             },()=>automatic,dialog);
             readButton=Choice("",270,365,124,()=>{
-                if(studio.Speaking)studio.Silence(); else reading=!reading;
+                if(studio.Speaking)studio.Silence();
+                else if(replaying)
+                {
+                    pending=null;
+                    replaying=false;
+                    composer.interactable=true;
+                    info.text="已取消朗读";
+                }
+                else reading=!reading;
             },()=>reading,dialog);
             var field=Box("Question",16,429,270,54,dialog);
             var paper=Fill(field,Color.white);
@@ -211,7 +183,7 @@ namespace DigitalHuman
             submit.text="发送";
             lastAudio=null;
             deferred=replaying=false;
-            info.text=expert?"问题和相关片段发给 DeepSeek，切换会清空记录":"自由聊不查询资料，切换会清空记录";
+            info.text=expert?"问题和相关片段发给 DeepSeek，切换会清空记录":"自由聊经服务器转发，不查资料";
             RepaintChat();
         }
 
@@ -251,13 +223,16 @@ namespace DigitalHuman
             RepaintChat();
             if(expert){AskKnowledge(text);return;}
             var turns=new List<string>(conversation){text};
-            string payload=JsonUtility.ToJson(new Query{avatar=identity,read=reading,turns=turns.ToArray()});
-            pending=Task.Run(()=>RequestReply(payload));
+            string payload=JsonUtility.ToJson(new Query{avatar=identity,turns=turns.ToArray()});
+            request=new System.Threading.CancellationTokenSource();
+            pending=FetchAnswer(payload,null,request.Token);
         }
 
-        string RequestReply(string payload)
+        string LocalVoice(string text, string audio)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            string payload=audio==null ? JsonUtility.ToJson(new Narration{narrate=text})
+                                       : JsonUtility.ToJson(new Recording{audio=audio});
             AndroidJNI.AttachCurrentThread();
             try
             {
@@ -265,34 +240,21 @@ namespace DigitalHuman
                 return chat.CallStatic<string>("run",payload);
             }
             finally { AndroidJNI.DetachCurrentThread(); }
-#else
+#elif UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             try
             {
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-                using var client=ConnectVoice();
-#else
-                using var client=new TcpClient("127.0.0.1",18642);
-#endif
-                client.ReceiveTimeout=80000;
-                client.SendTimeout=5000;
-                using var stream=client.GetStream();
-                byte[] buffer=Encoding.UTF8.GetBytes(payload+"\n");
-                stream.Write(buffer,0,buffer.Length);
-                using var reader=new StreamReader(stream,Encoding.UTF8);
-                var line=new StringBuilder();
-                var chunk=new char[8192];
-                while(line.Length<10000000)
-                {
-                    int count=reader.Read(chunk,0,chunk.Length);
-                    if(count==0)break;
-                    int end=Array.IndexOf(chunk,'\n',0,count);
-                    line.Append(chunk,0,end<0?count:end);
-                    if(end>=0)return line.ToString();
-                }
+                if(audio!=null)
+                    return JsonUtility.ToJson(new Result{transcript=windowsSpeech.Recognize(Convert.FromBase64String(audio))});
+                return JsonUtility.ToJson(new Result{audio=Convert.ToBase64String(WindowsNarrator.Synthesize(text)),rate=16000});
             }
-            catch(IOException){}
-            catch(SocketException){}
-            return null;
+            catch(InvalidOperationException e){return Error(e.Message);}
+            catch(Exception e)
+            {
+                Debug.LogWarning($"Windows voice: {e.GetType().Name} 0x{e.HResult:X8}");
+                return Error(audio==null?"请检查 Windows 中文语音包":"请检查本机语音模型和识别组件");
+            }
+#else
+            return Error("当前平台暂不支持语音");
 #endif
         }
 
@@ -322,8 +284,7 @@ namespace DigitalHuman
                     return;
                 }
                 decoding=true;
-                string payload=JsonUtility.ToJson(new Recording{audio=audio});
-                pending=Task.Run(()=>RequestReply(payload));
+                pending=Task.Run(()=>LocalVoice(null,audio));
                 info.text="正在本地识别语音…";
                 return;
             }
@@ -362,7 +323,7 @@ namespace DigitalHuman
             }
             record.text=capturing?"结束":decoding?"识别中":"说话";
             autoButton.text=automatic?"自动发送":"先确认";
-            readButton.text=studio.Speaking?"停止朗读":reading?"朗读开":"朗读关";
+            readButton.text=(studio.Speaking || replaying)?"停止朗读":reading?"朗读开":"朗读关";
             if(deferred && Application.isFocused && dialog.gameObject.activeSelf)
             {
                 if(reading && !capturing && pending==null)PlayReply();
@@ -388,7 +349,7 @@ namespace DigitalHuman
                 replaying=false;
                 lastAudio=response?.audio;
                 lastRate=response?.rate ?? 16000;
-                if(string.IsNullOrEmpty(lastAudio))info.text=response?.error ?? "本地朗读未启动，请检查 Python 和语音服务";
+                if(string.IsNullOrEmpty(lastAudio))info.text=response?.error ?? "本地朗读失败，请检查系统语音包";
                 else if(dialog.gameObject.activeSelf)PlayReply();
                 return;
             }
@@ -415,14 +376,8 @@ namespace DigitalHuman
                 follow=false;
                 info.text="拖动可查看历史消息，切换形象会清空对话";
                 studio.Acknowledge();
-                lastAudio=response.audio;
-                lastRate=response.rate;
-                if(dialog.gameObject.activeSelf && reading)
-                {
-                    if(expert)Replay();
-                    else if(string.IsNullOrEmpty(lastAudio))info.text="未收到语音，请点击「重播」";
-                    else PlayReply();
-                }
+                lastAudio=null;
+                if(dialog.gameObject.activeSelf && reading) Replay();
                 if(!string.IsNullOrEmpty(response.error))info.text=response.error;
             }
             question=null;

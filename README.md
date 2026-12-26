@@ -30,17 +30,16 @@
 
 ## 文字与语音对话
 
-自由聊使用 DeepSeek，需自行设置环境变量 `DEEPSEEK_API_KEY` 并重新启动服务。可用 `PRISM_MODEL` 覆盖默认模型。请勿将密钥写入源码、文档或安装包。
+两端都向同一个知识库服务发送问题。自由聊走 `/api/chat`，携带当前问题及最近六轮文字，不检索文档。专家问答走 `/api/ask`，可展示原文出处。只有服务器调用 DeepSeek。请在**服务器**设置环境变量 `DEEPSEEK_API_KEY` 并重启服务，可用 `PRISM_MODEL` 指定模型。
 
-- **Windows** 需要可通过 `python` 命令启动的 Python 3。语音识别使用本地 faster-whisper，朗读使用系统中文语音。首次运行前先下载识别模型。程序按需启动本机服务，也可手动运行 `Start-Chat.cmd`，在窗口按 Ctrl+C 停止。
-- **Android** 使用随包提供的 Vosk 中文识别模型和系统语音引擎。在可信设备上按[手机首次配置指南](Tools/智能对话使用说明.md)导入个人密钥，导入脚本需要 Python 的 `cryptography` 包。完成后，自由聊只需手机联网。
+- **Windows** 客户端用 Silero VAD 检测人声、whisper.cpp 识别中文，C# 调用系统 SAPI 朗读。需要 AVX2 和简体中文桌面语音包。客户端无需 Python。首次构建会下载并校验约 191 MB 的模型。在 Unity 编辑器中使用识别前，先从仓库根目录运行 `.\Tools\WindowsVoice\prepare.ps1`。
+- **Android** 使用随包的 Vosk 模型识别中文，使用手机系统语音引擎朗读。无需导入 DeepSeek 密钥。当前本机调试配置下，自由聊和专家问答都依赖电脑上的服务和 USB 端口转发。
 
-```powershell
-python -m pip install faster-whisper
-python -c "from faster_whisper import download_model; download_model('small')"
-```
+录音和合成音频不经过知识库服务器。用户可以先确认识别文字再发送。收到文字回答后客户端异步朗读，口型跟随播放音量。详见[智能对话使用说明](Tools/智能对话使用说明.md)。
 
-## 本地知识库（可选）
+## 启动知识库服务
+
+自由聊和专家问答都需要启动此服务。只使用自由聊时，可以保留三个空资料目录，仍需准备服务启动时加载的 BGE 模型。
 
 使用支持 SQLite FTS5 的 Python 环境（开发环境为 Python 3.14）。从仓库根目录安装依赖，并下载 [BGE 中文模型](https://huggingface.co/BAAI/bge-small-zh-v1.5) 的三个文件。
 
@@ -60,10 +59,10 @@ hf download BAAI/bge-small-zh-v1.5 config.json tokenizer.json model.safetensors 
 
 服务结合 SQLite FTS5 关键词检索和 BGE 向量检索。查原文在本机完成。智能问答会将问题、选定的上下文和相关资料片段发送给 DeepSeek 并产生 API 费用，请先确认有权发送这些内容。回答附来源，重要结论请核对原文。
 
-本机语音服务和知识库分别使用回环端口 18642 和 18643。当前手机查库需要用 USB 连接已授权的电脑，再运行 `Connect-Android-Knowledge.cmd`。服务没有多用户访问控制，请勿直接开放至局域网或公网。详见[知识库使用指南](KnowledgeServer/README.md)。
+服务器监听本机回环端口 18643。手机使用两种对话模式时都需要用 USB 连接已授权的电脑，再运行 `Connect-Android-Knowledge.cmd`。服务没有多用户访问控制，请勿直接开放至局域网或公网。详见[知识库使用指南](KnowledgeServer/README.md)。
 
 ## 开发和许可
 
 - `UnityProject/Assets/HotFix/BusinessLogic/DigitalHuman` 包含运行逻辑、Unity 编辑器工具、场景、角色及 Android 原生源码。
-- `Tools` 包含构建脚本、Windows 语音服务、模型转换工具和随包许可文件。只在重新生成资源时才需要原始模型和字体。重建 Android 语音插件时，按[第三方来源](Tools/THIRD_PARTY.md)下载 Vosk Android 0.3.47 和小型中文模型 0.22，分别存为 `Tools/AndroidChat/vosk.aar` 和 `Tools/AndroidChat/cn.zip`，再运行 `python Tools/android_chat.py`。
+- `Tools` 包含构建脚本、Windows 语音组件、模型转换工具和随包许可文件。只在重新生成资源时才需要原始模型和字体。重建 Android 语音插件时，按[第三方来源](Tools/THIRD_PARTY.md)下载 Vosk Android 0.3.47 和小型中文模型 0.22，分别存为 `Tools/AndroidChat/vosk.aar` 和 `Tools/AndroidChat/cn.zip`，再运行 `python Tools/android_chat.py`。
 - 项目原创代码按 [MIT 许可证](LICENSE) 发布。GNM 衍生网格、MediaPipe、Vosk、字体及其他第三方组件保留各自许可。请查看[来源、改动及许可说明](Tools/THIRD_PARTY.md)和[随包声明](Tools/BuildTemplate/Assets/StreamingAssets)。

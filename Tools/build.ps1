@@ -46,11 +46,15 @@ function Invoke-PortraitBuild([string]$target) {
 
 if($Platform -ne 'Windows'){Invoke-PortraitBuild Android}
 if($Platform -ne 'Android'){
+    & "$PSScriptRoot/WindowsVoice/prepare.ps1"
     Invoke-PortraitBuild Win64
     $voice=Join-Path $PWD "Builds/Windows/VoiceService"
     New-Item -ItemType Directory -Force $voice | Out-Null
+    Copy-Item -LiteralPath 'Models/ggml-small-q5_1.bin','Models/ggml-silero-v5.1.2.bin',"$PSScriptRoot/WindowsVoice/PrismWhisper.dll","$PSScriptRoot/WindowsVoice/LICENSE.txt" -Destination $voice -Force
+    # Retire the three generated legacy service files on upgrades.
     foreach($file in 'dialogue.py','voice_local.py','read_aloud.ps1'){
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $voice -Force
+        $legacy=Join-Path $voice $file
+        if(Test-Path -LiteralPath $legacy -PathType Leaf){Remove-Item -LiteralPath $legacy}
     }
 }
 

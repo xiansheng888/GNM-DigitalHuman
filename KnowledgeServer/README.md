@@ -29,8 +29,8 @@
 
 ## 数字人专家问答
 
-1. 双击项目根目录的 `Start-Knowledge.cmd`，确认网页可用。Windows 运行 `Builds/Windows/Prism.exe` 或在 UnityProject 中运行 Portrait 场景。知识库与朗读服务分开运行，关闭数字人窗口不会停止知识库。
-2. 安卓安装 `Builds/Android/Prism.apk`。通过 USB 连接一台已授权调试的手机，双击 `Connect-Android-Knowledge.cmd` 将手机本机的 18643 端口转到电脑。插拔后需要重新连接。仅在可信手机上启用，转发期间手机上的其他程序也可能访问该服务。拔线或运行 `.\Connect-Android-Knowledge.cmd disconnect` 可断开。电脑关闭时仍可用配置过手机密钥的「自由聊」，无法查询电脑资料。
+1. 双击项目根目录的 `Start-Knowledge.cmd`，确认网页可用。Windows 运行 `Builds/Windows/Prism.exe` 或在 UnityProject 中运行 Portrait 场景。自由聊和知识库共用服务器，朗读和识别在客户端本机完成，关闭数字人窗口不会停止知识库。
+2. 安卓安装 `Builds/Android/Prism.apk`。通过 USB 连接一台已授权调试的手机，双击 `Connect-Android-Knowledge.cmd` 将手机本机的 18643 端口转到电脑。插拔后需要重新连接。仅在可信手机上启用，转发期间手机上的其他程序也可能访问该服务。拔线或运行 `.\Connect-Android-Knowledge.cmd disconnect` 可断开。断开后手机自由聊和查库都不可用。新版无需在手机端配置密钥。
 3. 选择霜白、赤铜或靛蓝，打开「智能对话」，默认分别进入校务管理、游戏开发和就业辅导。点击「填入例题」后可编辑，再点「发送」。也可点「说话」，结束后确认识别文字并发送。查库问题最长 360 字。
 4. 回答下方显示资料文件名和位置，朗读只读正文，最长 320 字。无依据时会提示。若生成服务不可用或引文未通过校验，可能仅展示本机检索片段。可在网页查阅原文。
 5. 「追问关」点亮后下一问会带上该角色上一次有出处的问题，用完自动关闭。「切自由聊」进入原有通用聊天。切换形象或模式都会清空当前记录和草稿，停止播放。已提交给云端的请求无法撤回。
@@ -44,7 +44,7 @@
 python -B -u KnowledgeServer/app.py
 ```
 
-Python FastAPI 服务只监听 127.0.0.1 的 18643 端口，无需开放防火墙。它面向单人试用，无用户权限区分，本机其他程序也可以访问。请勿将其直接开放给学校网络或公网。Windows 和 Android 专家问答共用此服务。
+Python FastAPI 服务只监听 127.0.0.1 的 18643 端口，无需开放防火墙。它面向单人试用，无用户权限区分，本机其他程序也可以访问。请勿将其直接开放给学校网络或公网。Windows 和 Android 的两种对话模式共用此服务。
 
 - SQLite 数据库位于 `KnowledgeData/database/knowledge.sqlite`，含原文片段及向量，按内部文件管理。使用 jieba 分词、中文双字组合与 FTS5 BM25，配合 BGE 512 维向量余弦相似度，根据排名和命中词覆盖率合并结果。暂未在数百份资料上压测。
 - 迁移时备份 documents 和 models，无需复制本机的 runtime 或 database。新电脑用支持 SQLite FTS5 的 Python 3.14 新建虚拟环境，在项目根目录运行 `python -m pip install -r KnowledgeServer/requirements.txt`。需保留三个资料目录。旧版 CentOS 的系统库与 Python 包兼容性尚未验证。
@@ -54,7 +54,9 @@ Python FastAPI 服务只监听 127.0.0.1 的 18643 端口，无需开放防火�
 
 ## 本地接口
 
-POST 需使用 application/json。问答和检索共用请求结构，例如 `{"base":"game","question":"如何减少 Unity 的 GC 分配？","previous":"","include_examples":false}`。后两个字段可省略，问题最多 360 字。客户端仅在同一知识库追问时传入 previous。
+POST 需使用 application/json。自由聊用 `POST /api/chat`，请求体示例为 `{"avatar":0,"turns":["你好"]}`。avatar 为 0、1 或 2。turns 为前六轮问答与当前问题组成的字符串数组，长度为 1 到 13 的奇数。问题最多 500 字，旧回答最多 1200 字。响应含 reply 或 error。服务器负责角色提示、模型、密钥和限流，自由聊不检索资料。两种问答共用每分钟 12 次的云端请求额度。
+
+知识库问答和检索共用请求结构，例如 `{"base":"game","question":"如何减少 Unity 的 GC 分配？","previous":"","include_examples":false}`。后两个字段可省略，问题最多 360 字。客户端仅在同一知识库追问时传入 previous。
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
@@ -62,6 +64,7 @@ POST 需使用 application/json。问答和检索共用请求结构，例如 `{"
 | GET | /api/status | 库、文件、片段数、解析提示和密钥是否已配置 |
 | POST | /api/sync | 请求体为 {}，同步并返回变更统计 |
 | POST | /api/search | 本地检索，返回 sources |
+| POST | /api/chat | 自由聊，返回 reply 或 error |
 | POST | /api/ask | 检索并请求 DeepSeek，返回 answer、sources 和 notice |
 
 sources 内含相对路径 path、位置 location、章节 section、正文 body、示例标记 example，智能回答还附 quote。检索分数仅用于排序。只有 status 为 answered 才表示有校验过引文的生成回答。found 表示仅有检索结果，insufficient 表示资料不足，unverified 表示引文校验未通过，local_only 表示云端未启用、请求失败或触发限流。
