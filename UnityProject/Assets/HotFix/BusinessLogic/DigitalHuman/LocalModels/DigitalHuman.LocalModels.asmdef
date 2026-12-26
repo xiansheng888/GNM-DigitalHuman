@@ -1,0 +1,7 @@
+{
+  "name": "DigitalHuman.LocalModels",
+  "references": [
+    "DigitalHuman.Common"
+  ],
+  "includePlatforms": []
+}

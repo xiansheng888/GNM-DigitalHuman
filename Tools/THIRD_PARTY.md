@@ -1,0 +1,14 @@
+# 第三方来源与修改
+
+* Google GNM 源码（Apache-2.0）来自 https://github.com/google/GNM ，参考提交 69a73d4e70c0daacdb2af9e71cc8e52260868781。
+* Google GNM v4 OpenXR Head 权重来自 https://huggingface.co/google/gnm-v4/resolve/main/v4_0/gnm_openxr_head.npz 。SHA256 为 92b12b276fa9612c529ff58ff68847691ba31ec3551f498f8f7e32a5dc544229。离线转换包括三组身份、镜像坐标、翻转三角形绕序、移除外层眼球面片、添加顶点色、表情法线。包内只使用转换后的网格。GNM 及随附的舌部模型许可见 BuildTemplate/Assets/StreamingAssets/GNM-LICENSE.txt。
+* Google MediaPipe Face Landmarker float16 v1 来自 https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task 。SHA256 为 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff。
+* MediaPipe Unity Plugin v0.16.3 来自 https://github.com/homuler/MediaPipeUnityPlugin/releases/tag/v0.16.3 。发行包 SHA256 为 cc3e77a219e0b99618ae3be64c31a566197deedc69c1e136acf52d65d7cf2e79。使用 Runtime 中 C# 和 Windows / Android 原生依赖，排除其他平台二进制、样例和无关模型。封装许可见 UnityProject/Packages/com.github.homuler.mediapipe/LICENSE.md。底层依赖包括 MediaPipe、OpenCV、Protobuf、Android NDK libc++。
+* 当前为本机原型。对外分发前需根据目标平台、二进制依赖和素材逐项复核许可、告知及隐私要求。
+
+* Prism UI 由 Google Fonts Noto Sans SC 裁剪并固定为 500 字重，SIL OFL 1.1 见 BuildTemplate/Assets/StreamingAssets/PrismUI-OFL.txt。
+* Android C++ 共享运行库取自 Google NDK r28c (28.2.13676358) 的 ARM64 目录，原始库 SHA256 为 ab4e6c71b96b851de45a8a9bd86369e7dbc2130a44b3b4520564be94847910f2，见 Tools/ndk_runtime.py。Unity 本身继续使用随附的 NDK 编译。
+
+* Android 独立语音对话使用 Vosk Android 0.3.47（https://repo.maven.apache.org/maven2/com/alphacephei/vosk-android/0.3.47/）中的 arm64-v8a/libvosk.so 和 Vosk 中文小模型 vosk-model-small-cn-0.22（https://alphacephei.com/vosk/models/vosk-model-small-cn-0.22.zip）。Vosk 项目及该模型许可为 Apache-2.0，参见 https://github.com/alphacep/vosk-api 和 https://alphacephei.com/vosk/models 。本项目自行实现 JNI 绑定、Android 密钥导入和界面。Windows 端依赖本机 faster-whisper 和微软系统语音，不将本机语音引擎打包。DeepSeek 为联网服务，需用户自行配置账户密钥。
+
+* 下列文本随构建副本一起放入 StreamingAssets。MediaPipe、Vosk 和模型使用 Apache-2.0，附 MediaPipe 许可文本及通知。Google.Protobuf.dll 3.20.0 及 System.Runtime.CompilerServices.Unsafe.dll 的许可文本分别取自 https://github.com/protocolbuffers/protobuf/blob/v3.20.0/LICENSE 和 https://github.com/dotnet/corefx/blob/v2.1.0/LICENSE.TXT 。

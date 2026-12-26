@@ -1,0 +1,8 @@
+{
+  "name": "DigitalHuman.DataCenter",
+  "references": [
+    "DigitalHuman.Common",
+    "DigitalHuman.LocalModels"
+  ],
+  "includePlatforms": []
+}

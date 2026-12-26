@@ -1,0 +1,11 @@
+{
+  "name": "DigitalHuman.GameLogic",
+  "references": [
+    "DigitalHuman.Common",
+    "DigitalHuman.LocalModels",
+    "DigitalHuman.DataCenter",
+    "UnityEngine.UI",
+    "Mediapipe.Runtime"
+  ],
+  "includePlatforms": []
+}

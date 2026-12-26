@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数字人知识库</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#1a2e3e;font:15px/1.65 "Microsoft YaHei",sans-serif}
+header{background:#102d39;color:white}header>div,main{width:min(1100px,92%);margin:auto}
+header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header>div{padding:20px 0}h1,h2,h3,p{margin:0}h1{font-size:21px;letter-spacing:.04em;border-left:5px solid #72e8cc;padding-left:14px}
+header span{color:#9debd5;font-size:13px}main{padding:26px 0 45px}
+small,.hint{font-size:13px;color:#566b79}h2{font-size:18px}h3{font-size:16px}
+button,textarea{font:inherit;color:inherit}button{cursor:pointer;background:white;padding:8px 16px;border-radius:9px;border:1px solid #d2dce1}
+button:hover{border-color:#007965;color:#056d60}button:disabled{opacity:.65;cursor:wait}
+nav{margin:12px 0 20px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+nav button{text-align:left;padding:18px 20px;position:relative;border-radius:14px}
+nav button[aria-pressed=true]{background:#e1f6ee;border-color:#02836b;box-shadow:inset 0 0 0 1px #02836b;color:#07594f}
+nav strong{display:block;font-size:18px;margin-bottom:4px}nav b{float:right;font-weight:normal;opacity:.5;font-size:14px}
+section,article,details{background:white;border:1px solid #dfe6e8;border-radius:14px;padding:20px 24px;margin:14px 0}
+textarea{margin:12px 0 5px;width:100%;padding:14px 16px;border:1px solid #cbd8df;border-radius:10px;resize:vertical;min-height:86px;font-size:16px}
+textarea:focus{outline:2px solid #07877a}
+#suggest{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:2px 0 14px}
+.text{font-size:13px;color:#006759;border:0;background:transparent;padding:0;text-align:left}
+#suggest button{padding:5px 10px;border-radius:8px;background:#eef6f5}
+#search{background:#067a68;color:white;border-color:#067a68}#ask{color:#066c60;border-color:#80b9ad;margin-left:8px}
+#message{font-weight:600;color:#076456;margin:16px 0;white-space:pre-wrap}
+#answer{background:#eaf6f4;border-color:#b4dad3;white-space:pre-wrap;line-height:1.9}
+blockquote{margin:14px 0;border-left:3px solid #1a9b84;padding-left:14px;font-weight:bold}
+.body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;margin-top:10px}
+summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+#files>div{padding:12px 0;border-top:1px solid #e1eaed;margin-top:10px;overflow-wrap:anywhere}
+.note{font-size:13px;color:#895426}#thread{color:#586976;overflow-wrap:anywhere}#thread label{font-size:14px}
+#reply:empty,#thread:empty{display:none}
+@media(max-width:650px){nav{gap:6px}nav button{padding:12px 6px;text-align:center}nav strong{font-size:16px}nav b{display:none}small{font-size:12px}section,article,details{padding:16px}header>div{gap:6px}h1{font-size:19px}}
+</style>
+<header><div><h1>数字人知识库</h1><span id="live">正在连接本机服务…</span></div></header>
+<main>
+<div class="row"><h2>选择知识库</h2><button id="sync">同步文档</button></div>
+<nav aria-label="选择知识库"></nav>
+<section>
+<h2 id="title">查阅资料</h2>
+<textarea id="q" maxlength="360" rows="2" aria-label="问题" placeholder="输入问题，按 Ctrl + Enter 在本机查原文"></textarea>
+<div id="suggest"></div>
+<div id="thread"></div>
+<div class="row"><span class="hint" id="privacy" style="max-width:70ch">查原文仅使用本机资料。</span>
+<div><button id="search">查原文</button><button id="ask">智能问答</button></div></div>
+</section>
+<div id="message" role="status"></div>
+<div id="reply"></div>
+<div id="results"></div>
+<details><summary id="list">文档清单</summary><div id="files"></div></details>
+<p class="hint">试用资料仅供参考。将资料放入对应目录后，点击「同步文档」。仅索引文字，扫描页和图片中的内容暂未识别。</p>
+</main>
+<script>
+const $=s=>document.querySelector(s)
+const examples={school:['教师调课需要提交哪些信息？','如何申请请假？'],game:['如何减少 Unity 的 GC 分配？','如何优化 UI 绘制性能？'],career:['面试时怎样介绍项目经历？','简历里怎样描述实习经历？']}
+let info,base='school',busy=false,last=''
+function add(parent,tag,text,cls=''){
+ const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el
+}
+async function api(name,data){
+ const r=await fetch('/api/'+name,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
+ if(!r.ok)throw Error(r.status===409?'同步失败，请检查目录和文件，当前仍使用旧索引。':'服务没有完成请求，请查看服务窗口。')
+ return r.json()
+}
+function lock(value){
+ busy=value;document.querySelectorAll('button').forEach(b=>b.disabled=busy)
+ $('#ask').disabled=busy||!info?.cloud
+}
+function reset(){
+ last='';for(const id of ['#results','#message','#reply','#thread','#q'])$(id).textContent=''
+ $('#q').value=''
+}
+function searchable(file){return file.chunks>0&&!file.path.split('/').pop().startsWith('示例_')}
+function show(){
+ reset()
+ $('nav').replaceChildren()
+ for(const [key,label] of Object.entries(info.bases)){
+  const files=info.files.filter(f=>f.base===key),ready=files.filter(f=>f.status==='ready')
+  const active=ready.filter(searchable)
+  const button=add($('nav'),'button','')
+  button.setAttribute('aria-pressed',String(key===base))
+  add(button,'b',label.slice(0,2));add(button,'strong',label.slice(3))
+  add(button,'small',active.length+' 份 · '+active.reduce((n,f)=>n+f.chunks,0)+' 个片段')
+  button.onclick=()=>{base=key;show()}
+  if(key!==base)continue
+  $('#title').textContent=label.slice(3)+' · 资料查询'
+  $('#list').textContent=label+' 文档清单（'+files.length+'）'
+  $('#files').replaceChildren()
+  for(const file of files){
+   const div=add($('#files'),'div',file.path.slice(label.length+1))
+   if(file.path.split('/').pop().startsWith('示例_'))add(div,'small','　未参与检索','note')
+   add(div,'small','　'+(file.status==='ready'?file.chunks+' 个片段':'未入库'))
+   for(const note of file.notes)add(div,'p',note,'note')
+  }
+ }
+ $('#suggest').replaceChildren()
+ for(const s of examples[base])add($('#suggest'),'button',s,'text').onclick=()=>{$('#q').value=s;$('#q').focus();if($('#follow'))$('#follow').checked=false}
+ $('#live').textContent='● 本机已连接　'+info.files.filter(searchable).length+' 份可检索'
+ $('#privacy').textContent=info.cloud?'查原文只用本机。智能问答会将问题、勾选的上一问和相关片段发给 DeepSeek。':'本地检索可用，智能问答需配置 DeepSeek 密钥。'
+}
+async function update(sync){
+ if(busy)return
+ lock(true);$('#message').textContent=sync?'正在同步文档，请稍候…':'连接中…'
+ try{
+  info=await api(sync?'sync':'status',sync?{}:null);show()
+  if(sync){const c=info.changes;$('#message').textContent='已同步 · 更新 '+c.updated+' 份，未变 '+c.unchanged+' 份，移除 '+c.removed+' 份。'}
+ }catch(e){$('#message').textContent=e.message;$('#live').textContent='请检查本机服务'}finally{lock(false)}
+}
+async function query(mode){
+ const question=$('#q').value.trim()
+ if(busy||!info||!question){$('#q').focus();return}
+ const previous=$('#follow')?.checked?last:''
+ lock(true);$('#results').replaceChildren();$('#reply').replaceChildren()
+ $('#message').textContent=mode==='ask'?'正在核对资料并生成回答…':'正在检索…'
+ try{
+  const r=await api(mode,{base,question,previous})
+  $('#message').textContent=r.status==='answered'?'回答与引用':r.sources.length?'检索到 '+r.sources.length+' 个相关片段':'未找到足够依据'
+  if(r.answer)add($('#reply'),'article',r.answer).id='answer'
+  if(!r.sources.length&&!r.answer)add($('#results'),'p','请检查所选知识库、换个问法或补充资料。','hint')
+  const grouped=new Map()
+  for(const s of r.sources){
+   if(!grouped.has(s.id))grouped.set(s.id,{...s,quotes:new Set()})
+   if(s.quote)grouped.get(s.id).quotes.add(s.quote)
+  }
+  for(const s of grouped.values()){
+   const box=add($('#results'),'article','')
+   add(box,'h3',s.path.split('/').pop()+'　·　'+s.location)
+   if(s.section)add(box,'small',s.section)
+   for(const quote of s.quotes)add(box,'blockquote',quote)
+   add(box,'div',s.body,'body')
+  }
+  $('#thread').replaceChildren()
+  if(r.status==='found'||r.status==='answered'){
+   last=question
+   const label=add($('#thread'),'label','')
+   const box=add(label,'input','');box.id='follow';box.type='checkbox'
+   add(label,'span',' 追问时带上上一问「'+last.slice(0,46)+'」')
+  }
+ }catch(e){$('#message').textContent='请求未完成，请检查本机服务。'}finally{lock(false)}
+}
+$('#sync').onclick=()=>update(true)
+$('#search').onclick=()=>query('search')
+$('#ask').onclick=()=>query('ask')
+$('#q').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')query('search')}
+update(false)
+</script>
+</html>

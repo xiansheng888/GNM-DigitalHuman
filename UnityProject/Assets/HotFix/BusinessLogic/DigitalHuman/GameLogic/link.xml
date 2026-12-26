@@ -1,0 +1,8 @@
+<linker>
+  <assembly fullname="Assembly-CSharp">
+    <type fullname="CustomImage" preserve="all"/>
+    <type fullname="CustomButton" preserve="all"/>
+  </assembly>
+  <assembly fullname="Mediapipe.Runtime" preserve="all"/>
+  <assembly fullname="Google.Protobuf" preserve="all"/>
+</linker>

@@ -1,0 +1,87 @@
+# Unity 缓存、日志与本机设置
+/.utmp/
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emory[Cc]aptures/
+/[Rr]ecordings/
+*.log
+mono_crash.*
+sysinfo.txt
+.dirstamp
+tmpinst-dir.stamp
+
+# 构建产物
+/[Bb]uild/
+/[Bb]uilds/
+/*_BackUpThisFolder_ButDontShipItWithYourGame/
+/*_BurstDebugInformation_DoNotShip/
+*.apk
+*.aab
+*.obb
+*.app/
+*.unitypackage
+*.unitypackage.meta
+
+# IDE 生成文件、Gradle 缓存与 Python 缓存
+/.vs/
+/.idea/
+/.consulo/
+.gradle/
+/.vsconfig
+/ExportedObj/
+*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.user
+*.userprefs
+*.DotSettings.user
+*.tmp
+*.pidb
+*.pidb.meta
+*.pdb
+*.pdb.meta
+*.mdb
+*.mdb.meta
+*.opendb
+*.VC.db
+__pycache__/
+*.py[co]
+/Assets/Plugins/Editor/JetBrains*
+
+# Addressables 构建生成文件
+/ServerData/
+/Assets/AddressableAssetsData/**/addressables_content_state.bin
+/Assets/AddressableAssetsData/**/addressables_content_state.bin.meta
+/Assets/AddressableAssetsData/link.xml
+/Assets/AddressableAssetsData/link.xml.meta
+/Assets/Addressables_Temp/
+/Assets/Addressables_Temp.meta
+/Assets/StreamingAssets/aa/
+/Assets/StreamingAssets/aa.meta
+
+# Unity 与插件生成的临时资源
+/Assets/_Recovery/
+/Assets/_Recovery.meta
+/Assets/SceneDependencyCache*
+/UIElementsSchema/
+/Assets/GeneratedLocalRepo/
+/Assets/GeneratedLocalRepo.meta
+/Assets/Plugins/Android/**/local.properties
+/Assets/Plugins/Android/**/*.gradle.backup*
+/Assets/Unity.VisualScripting.Generated/VisualScripting.Core/Property Providers/
+/Assets/Unity.VisualScripting.Generated/VisualScripting.Core/Property Providers.meta
+/Assets/Unity.VisualScripting.Generated/VisualScripting.Flow/UnitOptions.db
+/Assets/Unity.VisualScripting.Generated/VisualScripting.Flow/UnitOptions.db.meta
+/Assets/Editor/UIPrefabDSL/_tmp_snapshot.json
+/Assets/Editor/UIPrefabDSL/_tmp_snapshot.json.meta
+/Assets/Editor/UIPrefabDSL/_tmp_search.json
+/Assets/Editor/UIPrefabDSL/_tmp_search.json.meta
+*.blend1
+*.blend1.meta
+[Tt]humbs.db
+.DS_Store
