@@ -1,5 +1,7 @@
 # GNM Digital Human · 数字人工作室
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-blue.svg)](./LICENSE)
+
 基于 Unity 和 [Google GNM](https://github.com/google/GNM) 的交互式数字人原型，支持 Windows 和 Android。三位角色使用离线转换的 GNM OpenXR 头模，可以切换场景和灯光，跟随摄像头做表情，也能通过文字或语音回答问题。
 
 ![数字人工作室启动图](UnityProject/Assets/HotFix/BusinessLogic/DigitalHuman/_Art/Branding/DigitalHumanLaunch.png)
@@ -65,4 +67,14 @@ hf download BAAI/bge-small-zh-v1.5 config.json tokenizer.json model.safetensors 
 
 - `UnityProject/Assets/HotFix/BusinessLogic/DigitalHuman` 包含运行逻辑、Unity 编辑器工具、场景、角色及 Android 原生源码。
 - `Tools` 包含构建脚本、Windows 语音组件、模型转换工具和随包许可文件。只在重新生成资源时才需要原始模型和字体。重建 Android 语音插件时，按[第三方来源](Tools/THIRD_PARTY.md)下载 Vosk Android 0.3.47 和小型中文模型 0.22，分别存为 `Tools/AndroidChat/vosk.aar` 和 `Tools/AndroidChat/cn.zip`，再运行 `python Tools/android_chat.py`。
-- 项目原创代码按 [MIT 许可证](LICENSE) 发布。GNM 衍生网格、MediaPipe、Vosk、字体及其他第三方组件保留各自许可。请查看[来源、改动及许可说明](Tools/THIRD_PARTY.md)和[随包声明](Tools/BuildTemplate/Assets/StreamingAssets)。
+- 项目原创代码按 **MIT + No Capture License (MITNC-1.1)**（SPDX: `LicenseRef-MITNC-1.1`）发布，完整条款见 [`LICENSE`](./LICENSE)。
+- 该许可证属于 **Source-Available License**，不是 OSI 认证的开源许可证；它在 MIT 风格宽松授权基础上，增加了针对特定 AI 模型提供方的“No Capture”排除条款。
+- GNM 衍生网格、MediaPipe、Vosk、字体及其他第三方组件保留各自许可，不受本项目原创代码许可证替代。请查看[来源、改动及许可说明](Tools/THIRD_PARTY.md)和[随包声明](Tools/BuildTemplate/Assets/StreamingAssets)。
+
+## 许可证
+
+本项目原创代码采用 **MIT + No Capture License (MITNC-1.1)**（SPDX: `LicenseRef-MITNC-1.1`）。
+
+该许可证在 MIT 风格授权基础上增加“No Capture”排除条款：其“Excluded Party”按行为定义，针对在训练/后训练通用或基础模型后，实施“不对称研究限制”或“不对称 VIP 门控”的实体；并包含安全港、30 天连续整改后恢复、独立用户临时会话推理等条款。完整定义、排除范围和恢复条件以根目录 [`LICENSE`](./LICENSE) 为准。
+
+**注意**：MITNC-1.1 是源代码可用许可证，不是 OSI 认证的开源许可证。第三方组件仍按各自许可证发布，详见 [`Tools/THIRD_PARTY.md`](Tools/THIRD_PARTY.md)。
