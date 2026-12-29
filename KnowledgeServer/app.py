@@ -18,7 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 PORT=18643
 URL=f'http://127.0.0.1:{PORT}'
 lib=Library()
-speech=SpeechService()
+speech=SpeechService(lib)
 
 
 @asynccontextmanager
@@ -90,7 +90,7 @@ def home():
 @app.get('/api/health')
 def health():
     return dict(service='prism-knowledge',ready=True,chat=True,
-                asr=dict(engine='FunASR',ready=speech.ready))
+                asr=dict(engine='FunASR',ready=speech.ready,**speech.dictionary_status()))
 
 
 @app.post('/api/transcribe')

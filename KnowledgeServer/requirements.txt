@@ -3,6 +3,7 @@ uvicorn==0.41.0
 pydantic==2.12.5
 numpy==2.4.4
 jieba==0.42.1
+pypinyin==0.55.0
 safetensors==0.8.0
 tokenizers==0.23.1
 python-docx==1.2.0

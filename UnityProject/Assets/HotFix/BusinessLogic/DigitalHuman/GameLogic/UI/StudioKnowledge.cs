@@ -136,7 +136,6 @@ namespace DigitalHuman
             pending = FetchAnswer(json, library, request.Token);
         }
 
-#if UNITY_ANDROID && !UNITY_EDITOR
         [Serializable] sealed class TranscribeRequest { public string audio, @base; }
 
         // null means the service is unavailable. A valid empty transcript is silence.
@@ -160,10 +159,11 @@ namespace DigitalHuman
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
             catch (HttpRequestException) { return null; }
+            catch (System.Net.Sockets.SocketException) { return null; }
+            catch (System.Net.WebException) { return null; }
             catch (System.IO.IOException) { return null; }
             catch (ArgumentException) { return null; }
         }
-#endif
 
         static async Task<string> FetchAnswer(string json, string library, CancellationToken token)
         {

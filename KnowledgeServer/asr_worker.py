@@ -47,8 +47,8 @@ def main():
 
     recognizer = Recognizer()
     reply({'ready': True})
-    while header := source.readline(128):
-        size, base = json.loads(header)
+    while header := source.readline(4096):
+        size, base, hints, retry = json.loads(header)
         if not 0 < size <= 21 * 32000:
             break
         pcm = source.read(size)
@@ -56,9 +56,10 @@ def main():
             break
         started = time.perf_counter()
         try:
-            words = vocabulary(base, recognizer.asr.vocab)
+            words = vocabulary(base, recognizer.asr.vocab, hints, retry)
             text = normalize_terms(base, recognizer.transcribe(pcm, words))
             reply(dict(transcript=text, base=base, hotword_count=len(words), duration_ms=size // 32,
+                       hint_count=len(set(words).intersection(w.lower() for w in hints)),
                        processing_ms=round((time.perf_counter() - started) * 1000)))
             del text
         except Exception:

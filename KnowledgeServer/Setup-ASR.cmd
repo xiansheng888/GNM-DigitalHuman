@@ -8,6 +8,10 @@ if errorlevel 1 (
     echo Install uv first: python -m pip install uv
     goto failed
 )
+if not exist "KnowledgeData\runtime\pypinyin\__init__.py" (
+    uv pip install --target KnowledgeData\runtime --no-deps --index-url https://pypi.org/simple pypinyin==0.55.0
+    if errorlevel 1 goto failed
+)
 if not exist "%ASR_ENV%\Scripts\python.exe" (
     uv venv --python 3.11 "%ASR_ENV%" --no-project
     if errorlevel 1 goto failed

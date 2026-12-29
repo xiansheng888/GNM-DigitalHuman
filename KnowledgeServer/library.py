@@ -20,6 +20,7 @@ import jieba
 import numpy as np
 from encoder import Encoder
 from documents import extract,SUPPORTED
+from speech_terms import INDEX_VERSION, extract_terms
 
 BASES={'school':'01_校务管理','game':'02_游戏开发','career':'03_就业辅导'}
 VERSION='bge-small-zh-v1.5-cls-v1-parse4'
@@ -47,8 +48,11 @@ def digest(data):
 class Library:
     def __init__(self):
         STORE.mkdir(exist_ok=True,parents=True)
-        self.mutex=threading.Lock()
+        self.mutex=threading.RLock()
+        self.speech_terms={}
         self.model=Encoder(DATA/'models/bge-small-zh-v1.5')
+        # A fully cached startup would otherwise load the segmenter on the first voice query.
+        jieba.initialize()
         self.cache={}
         with self.db() as db:
             db.executescript("""
@@ -58,6 +62,8 @@ class Library:
                 CREATE TABLE IF NOT EXISTS passages(
                   id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT,location TEXT,section TEXT,body TEXT,vec BLOB);
                 CREATE INDEX IF NOT EXISTS by_path ON passages(path);
+                CREATE TABLE IF NOT EXISTS voice_index(
+                  base TEXT PRIMARY KEY, version INTEGER, terms TEXT);
             """)
             for base in BASES:
                 db.execute(f'CREATE VIRTUAL TABLE IF NOT EXISTS ft_{base} USING fts5(words)')
@@ -79,10 +85,17 @@ class Library:
             return [dict(dict(row),notes=json.loads(row['notes'])) for row in rows]
 
     def sync(self):
+        with self.mutex:
+            counters,snapshot=self._sync()
+            self.speech_terms=snapshot
+            return counters
+
+    def _sync(self):
         counters=dict(updated=0,unchanged=0,removed=0,issues=0)
-        with self.mutex, self.db() as db:
+        with self.db() as db:
             old={r['path']:r['stamp'] for r in db.execute('SELECT * FROM files')}
             def clear(base,path):
+                db.execute('DELETE FROM voice_index WHERE base=?',(base,))
                 db.execute(f'DELETE FROM ft_{base} WHERE rowid IN (SELECT id FROM passages WHERE path=?)',(path,))
                 db.execute('DELETE FROM passages WHERE path=?',(path,))
                 db.execute('DELETE FROM files WHERE path=?',(path,))
@@ -144,7 +157,17 @@ class Library:
                 base=db.execute('SELECT base FROM files WHERE path=?',(path,)).fetchone()[0]
                 clear(base,path)
                 counters['removed']+=1
-        return counters
+            snapshot={}
+            for base in BASES:
+                row=db.execute('SELECT terms FROM voice_index WHERE base=? AND version=?',
+                               (base,INDEX_VERSION)).fetchone()
+                if row:
+                    snapshot[base]=tuple(json.loads(row[0]))
+                else:
+                    snapshot[base]=extract_terms(db,base,STOP)
+                    db.execute('INSERT OR REPLACE INTO voice_index VALUES(?,?,?)',
+                               (base,INDEX_VERSION,json.dumps(snapshot[base],ensure_ascii=False)))
+        return counters,snapshot
 
     def search(self,base,question,limit=5):
         if base not in BASES:

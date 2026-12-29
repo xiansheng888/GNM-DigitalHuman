@@ -182,11 +182,7 @@ namespace DigitalHuman {
             BuildPreview();
             level=Box("RMS",468,648,0,4);
             Fill(level,Hex("318278"));
-#if UNITY_ANDROID && !UNITY_EDITOR
-            Label("对话录音发往知识库服务器识别，失败时用手机识别",340,662,600,30,16,Muted,null,true);
-#else
-            Label("录音在本机识别    /    监听请戴耳机",340,662,600,30,16,Muted,null,true);
-#endif
+            Label("对话录音发往知识库服务器识别，失败时转为本机识别",340,662,600,30,16,Muted,null,true);
         }
         void Update(){
             var safe=Screen.safeArea;

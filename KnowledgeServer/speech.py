@@ -5,9 +5,11 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 
 from fastapi import HTTPException, Request
 from hotwords import PROFILES
+from speech_terms import plan, lazy_pinyin
 
 HERE = Path(__file__).resolve().parent
 ENV = HERE.parent / 'KnowledgeData' / 'asr' / '.venv'
@@ -39,19 +41,24 @@ async def read_audio(request: Request):
     return pcm, obj.get('base')
 
 
-def exchange(process, pcm=None, base=None):
+def exchange(process, pcm=None, base=None, hints=(), retry=False):
     if pcm is not None:
-        process.stdin.write(json.dumps([len(pcm), base]).encode('ascii') + b'\n')
+        process.stdin.write(json.dumps([len(pcm), base, hints, retry]).encode('ascii') + b'\n')
         process.stdin.write(pcm)
         process.stdin.flush()
     return json.loads(process.stdout.readline(65536))
 
 
 class SpeechService:
-    def __init__(self):
+    def __init__(self, library):
+        self.library = library
         self.process = None
         self.lock = asyncio.Lock()
         self.loaded = False
+
+    def dictionary_status(self):
+        return dict(pinyin=lazy_pinyin is not None,
+                    auto_terms={k: len(v) for k, v in self.library.speech_terms.items()})
 
     @property
     def ready(self):
@@ -89,6 +96,37 @@ class SpeechService:
         except (OSError, ValueError, TimeoutError):
             self.stop()
 
+    async def refine(self, result, pcm, base, words, deadline):
+        first = result['transcript']
+        remaining = deadline - time.monotonic()
+        if not words or not first or remaining < .35:
+            return
+        try:
+            revision = await asyncio.wait_for(
+                asyncio.to_thread(plan, self.library, base, first, words), min(.6, remaining))
+        except Exception:
+            # Retrieval is optional. Never include user text or exception locals in the logs.
+            print('语音纠错检索不可用，已保留首轮结果', flush=True)
+            return
+        if not revision:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining < max(.35, result['processing_ms'] * .0015):
+            return
+        try:
+            other = await asyncio.wait_for(
+                asyncio.to_thread(exchange, self.process, pcm, base, revision.hints, True), remaining)
+        except (OSError, ValueError, TimeoutError):
+            # A late reply must not become the first result of the next request.
+            self.stop()
+            return
+        if other.get('base') != base or not other.get('transcript'):
+            return
+        result.update(passes=2, dynamic_hint_count=other['hint_count'])
+        if other['hint_count'] and self.library.speech_terms.get(base) is words:
+            revised = revision.apply(first, other['transcript'])
+            result.update(transcript=revised, corrected=revised != first)
+
     async def recognize(self, request: Request):
         if self.lock.locked():
             raise HTTPException(429, '语音识别忙，请稍后重试')
@@ -97,20 +135,27 @@ class SpeechService:
                 pcm, base = await asyncio.wait_for(read_audio(request), 10)
             except TimeoutError:
                 raise HTTPException(408, '录音上传超时，请重试') from None
+            started = time.monotonic()
             if not self.ready:
                 await self.start()
             if not self.ready:
                 raise HTTPException(503, '语音识别未就绪，请检查 FunASR 安装和模型')
             try:
-                result = await asyncio.wait_for(asyncio.to_thread(exchange, self.process, pcm, base), 45)
+                words = self.library.speech_terms.get(base, ())
+                hints = [w for w in words[:100] if len(w) >= 3][:20]
+                result = await asyncio.wait_for(asyncio.to_thread(exchange, self.process, pcm, base, hints), 45)
+                if 'transcript' not in result or result.get('base') != base:
+                    raise HTTPException(503, '语音识别失败，请重试')
+                result.update(passes=1, corrected=False, dynamic_hint_count=0)
+                # Leave headroom for transport within the Unity client's six-second timeout.
+                await self.refine(result, pcm, base, words, started + 4.8)
+                result['processing_ms'] = round((time.monotonic() - started) * 1000)
             except (OSError, ValueError, TimeoutError):
                 self.stop()
                 raise HTTPException(503, '语音识别进程异常，请重试') from None
             except asyncio.CancelledError:
                 self.stop()
                 raise
-            if 'transcript' not in result or result.get('base') != base:
-                raise HTTPException(503, '语音识别失败，请重试')
             if not result['transcript']:
                 result['error'] = '未检测到清晰语音，请重新说话'
             return result
