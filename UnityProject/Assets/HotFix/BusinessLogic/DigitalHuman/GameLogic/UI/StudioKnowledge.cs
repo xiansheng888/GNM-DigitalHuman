@@ -89,11 +89,16 @@ namespace DigitalHuman
             info.rectTransform.sizeDelta = new Vector2(268, 49);
         }
 
-        void ResetKnowledge()
+        void CancelRequest()
         {
             request?.Cancel();
             request?.Dispose();
             request = null;
+        }
+
+        void ResetKnowledge()
+        {
+            CancelRequest();
             follow = false;
             previousQuestion = null;
             references.Clear();
@@ -130,6 +135,35 @@ namespace DigitalHuman
             request = new CancellationTokenSource();
             pending = FetchAnswer(json, library, request.Token);
         }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Serializable] sealed class TranscribeRequest { public string audio, @base; }
+
+        // null means the service is unavailable. A valid empty transcript is silence.
+        static async Task<string> FetchTranscript(string audio, string library, CancellationToken token)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(6));
+            try
+            {
+                string json = JsonUtility.ToJson(new TranscribeRequest { audio = audio, @base = library });
+                using var body = new StringContent(json, Encoding.UTF8, "application/json");
+                using var response = await knowledge.PostAsync(ServiceUrl + "/api/transcribe", body, timeout.Token).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode) return null;
+                string raw = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var result = JsonUtility.FromJson<Result>(raw);
+                if (result == null || result.@base != library) return null;
+                if (!string.IsNullOrWhiteSpace(result.transcript)) return raw;
+                if (result.transcript == "" && !string.IsNullOrWhiteSpace(result.error))
+                    return Error("未检测到清晰语音，请重新说话");
+                return null;
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+            catch (HttpRequestException) { return null; }
+            catch (System.IO.IOException) { return null; }
+            catch (ArgumentException) { return null; }
+        }
+#endif
 
         static async Task<string> FetchAnswer(string json, string library, CancellationToken token)
         {

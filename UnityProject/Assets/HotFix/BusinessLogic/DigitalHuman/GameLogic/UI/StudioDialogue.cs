@@ -22,7 +22,7 @@ namespace DigitalHuman
             public int rate;
             public string reply, citation;
             public bool verified;
-            public string transcript;
+            public string transcript, @base;
             public string audio;
             public string error;
         }
@@ -48,8 +48,7 @@ namespace DigitalHuman
 #endif
         void OnDestroy()
         {
-            request?.Cancel();
-            request?.Dispose();
+            CancelRequest();
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             windowsSpeech?.Dispose();
 #endif
@@ -258,8 +257,38 @@ namespace DigitalHuman
 #endif
         }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        string recognizer;
+
+        async Task<string> RecognizeMobile(string audio, System.Threading.CancellationToken token)
+        {
+            var profile=Profile;
+            recognizer="FunASR · "+profile.Subject;
+            info.text="正在用"+profile.Subject+"词表识别语音…";
+            // Resume on the Unity thread before changing the UI or invoking the fallback.
+            string result=await FetchTranscript(audio,profile.Library,token);
+            token.ThrowIfCancellationRequested();
+            if(result!=null)return result;
+            recognizer="Vosk";
+            info.text="服务器识别不可用，正在用 Vosk 离线识别…";
+            return await Task.Run(()=>LocalVoice(null,audio),token);
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            if(paused && (capturing || decoding))CancelRecording();
+        }
+#endif
+
         void CancelRecording()
         {
+            if(decoding)
+            {
+                CancelRequest();
+                pending=null;
+                decoding=false;
+                info.text="已取消识别";
+            }
             if(capturing)studio.EndVoice(true);
             capturing=false;
             if(acquiring && !studio.Requesting)
@@ -272,6 +301,9 @@ namespace DigitalHuman
 
         void Voice()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if(decoding){CancelRecording();return;}
+#endif
             if(pending!=null || acquiring || identity!=studio.avatar)return;
             if(capturing)
             {
@@ -284,8 +316,13 @@ namespace DigitalHuman
                     return;
                 }
                 decoding=true;
+#if UNITY_ANDROID && !UNITY_EDITOR
+                request=new System.Threading.CancellationTokenSource();
+                pending=RecognizeMobile(audio,request.Token);
+#else
                 pending=Task.Run(()=>LocalVoice(null,audio));
                 info.text="正在本地识别语音…";
+#endif
                 return;
             }
             if(!string.IsNullOrWhiteSpace(composer.text)){info.text="请先发送或删掉草稿";return;}
@@ -321,7 +358,11 @@ namespace DigitalHuman
                 info.text="正在录音，还可说 "+left+" 秒。说完点「结束」";
                 if(!studio.Recording || left<=0)Voice();
             }
+#if UNITY_ANDROID && !UNITY_EDITOR
+            record.text=capturing?"结束":decoding?"取消识别":"说话";
+#else
             record.text=capturing?"结束":decoding?"识别中":"说话";
+#endif
             autoButton.text=automatic?"自动发送":"先确认";
             readButton.text=(studio.Speaking || replaying)?"停止朗读":reading?"朗读开":"朗读关";
             if(deferred && Application.isFocused && dialog.gameObject.activeSelf)
@@ -356,8 +397,12 @@ namespace DigitalHuman
             if(decoding)
             {
                 decoding=false;
-                composer.text=response?.transcript ?? "";
-                info.text=response?.error ?? (composer.text.Length>0?"请确认文字后发送":"请检查本地语音服务");
+                composer.text=response?.transcript?.Trim() ?? "";
+                info.text=!string.IsNullOrWhiteSpace(response?.error) ? response.error :
+                    composer.text.Length>0 ? "请确认文字后发送" : "语音识别失败，请重试";
+#if UNITY_ANDROID && !UNITY_EDITOR
+                info.text=recognizer+" · "+info.text;
+#endif
                 if(automatic && Application.isFocused && dialog.gameObject.activeSelf && composer.text.Length>0)SendQuestion();
                 return;
             }

@@ -1,9 +1,11 @@
 """Single-user knowledge service for the local workstation."""
 from library import Library, BASES
 from answers import KEY, WARNING, ask, chat, retrieve
+from speech import SpeechService
 from pathlib import Path
 from typing import Literal
 from contextlib import asynccontextmanager
+import asyncio
 import re
 import sys
 import webbrowser
@@ -16,17 +18,24 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 PORT=18643
 URL=f'http://127.0.0.1:{PORT}'
 lib=Library()
+speech=SpeechService()
 
 
 @asynccontextmanager
 async def lifespan(app):
     print('正在同步本机知识库，请稍候…',flush=True)
     print(lib.sync(),flush=True)
-    print(f'数字人知识库   {URL}   按 Ctrl+C 停止',flush=True)
-    if '--open' in sys.argv:
-        import threading
-        threading.Timer(1,webbrowser.open,args=(URL,)).start()
-    yield
+    loading=asyncio.create_task(speech.warm_up())
+    try:
+        print(f'数字人知识库   {URL}   按 Ctrl+C 停止',flush=True)
+        if '--open' in sys.argv:
+            import threading
+            threading.Timer(1,webbrowser.open,args=(URL,)).start()
+        yield
+    finally:
+        loading.cancel()
+        await asyncio.gather(loading,return_exceptions=True)
+        speech.stop()
 
 
 app=FastAPI(title='数字人知识库',lifespan=lifespan,docs_url=None,redoc_url=None)
@@ -80,7 +89,13 @@ def home():
 
 @app.get('/api/health')
 def health():
-    return dict(service='prism-knowledge',ready=True,chat=True)
+    return dict(service='prism-knowledge',ready=True,chat=True,
+                asr=dict(engine='FunASR',ready=speech.ready))
+
+
+@app.post('/api/transcribe')
+async def transcribe(request:Request):
+    return await speech.recognize(request)
 
 
 @app.get('/api/status')

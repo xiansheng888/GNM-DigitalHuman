@@ -29,12 +29,55 @@
 
 ## 数字人专家问答
 
-1. 双击项目根目录的 `Start-Knowledge.cmd`，确认网页可用。Windows 运行 `Builds/Windows/Prism.exe` 或在 UnityProject 中运行 Portrait 场景。自由聊和知识库共用服务器，朗读和识别在客户端本机完成，关闭数字人窗口不会停止知识库。
+1. 双击项目根目录的 `Start-Knowledge.cmd`，确认网页可用。Windows 运行 `Builds/Windows/Prism.exe` 或在 UnityProject 中运行 Portrait 场景。自由聊和知识库共用服务器，Windows 本地识别，Android 优先使用服务器识别，两端均在客户端朗读，关闭数字人窗口不会停止知识库。
 2. 安卓安装 `Builds/Android/Prism.apk`。通过 USB 连接一台已授权调试的手机，双击 `Connect-Android-Knowledge.cmd` 将手机本机的 18643 端口转到电脑。插拔后需要重新连接。仅在可信手机上启用，转发期间手机上的其他程序也可能访问该服务。拔线或运行 `.\Connect-Android-Knowledge.cmd disconnect` 可断开。断开后手机自由聊和查库都不可用。新版无需在手机端配置密钥。
 3. 选择霜白、赤铜或靛蓝，打开「智能对话」，默认分别进入校务管理、游戏开发和就业辅导。点击「填入例题」后可编辑，再点「发送」。也可点「说话」，结束后确认识别文字并发送。查库问题最长 360 字。
 4. 回答下方显示资料文件名和位置，朗读只读正文，最长 320 字。无依据时会提示。若生成服务不可用或引文未通过校验，可能仅展示本机检索片段。可在网页查阅原文。
 5. 「追问关」点亮后下一问会带上该角色上一次有出处的问题，用完自动关闭。「切自由聊」进入原有通用聊天。切换形象或模式都会清空当前记录和草稿，停止播放。已提交给云端的请求无法撤回。
 6. 校务文件仍需人工核对。含模拟教务平台的资料即使移除了示例文件名前缀，也可能被标为模拟流程。识别企业制度与模拟内容使用文字线索，正式使用前请移除全部试用文件。
+
+## Windows 本地语音识别
+
+FunASR 作为知识库的可选组件运行。已安装的电脑仍用根目录下的 `Start-Knowledge.cmd` 和 `Stop-Knowledge.cmd` 启停。启动后会在后台加载模型，打开 [健康检查](http://127.0.0.1:18643/api/health) 看 `asr.ready`，为 true 表示加载成功。外层 `ready` 只表示文字服务就绪。
+
+新版 Android 客户端在「智能对话」录音结束后请求此接口。若服务忙、未连接或 6 秒内未收到结果，手机会使用内置 Vosk 识别同一段录音。静音时提示重说，不自动发送。下一次录音仍会优先尝试 FunASR。离线识别只能生成文字草稿，问答仍需连接知识库。
+
+首次安装或修复时，先停止服务。确认 Windows 已安装 Python、uv 和 curl.exe，在项目根目录运行以下命令。
+
+```powershell
+.\KnowledgeServer\Setup-ASR.cmd
+.\Start-Knowledge.cmd
+```
+
+安装脚本使用 uv 创建独立的 Python 3.11 环境，从 PyPI 安装 FunASR ONNX 运行库，并从 ModelScope 下载模型，按 `asr-models.json` 中的 SHA-256 校验。文件在 `KnowledgeData/asr/` 下，不进入 Git。下载中断可重新运行安装脚本，已校验的文件会跳过。模型加载失败时，可在项目根目录运行 `.\KnowledgeData\asr\.venv\Scripts\python.exe -B -u KnowledgeServer\asr_worker.py` 查看启动错误。看到 ready 后按 Ctrl+C 退出。
+
+识别时只使用本机 CPU。服务通过内存管道将音频交给常驻进程，依次进行 FSMN 语音检测、Contextual Paraformer 中文识别和 CT-Transformer 标点恢复。识别接口不调用 DeepSeek，不写录音文件，也不记录请求正文或转写文本。发送识别后的文字到问答接口是单独的操作。服务只监听本机，勿将整个管理端口直接开放至校园网。
+
+### 三个角色的热词
+
+手机使用当前角色对应的词表。切换角色后，下一段录音自动使用新词表。自由聊也使用当前角色的热词，但不会因此查询知识库。旧客户端不提供角色时仍能使用无热词识别。Windows 和 Android 离线 Vosk 不使用这些服务器词表。
+
+| 角色 | base | 可自行维护的文件（相对项目根目录） |
+| --- | --- | --- |
+| 霜白 · 校务管理 | school | `KnowledgeData/asr/hotwords/school.txt` |
+| 赤铜 · 游戏开发 | game | `KnowledgeData/asr/hotwords/game.txt` |
+| 靛蓝 · 就业辅导 | career | `KnowledgeData/asr/hotwords/career.txt` |
+
+通用词表在 `KnowledgeServer/hotwords.py`。请在服务器上按需创建上表目录和本地文件，填入组织专用词，文件不进入 Git，迁移服务器时单独备份。使用 UTF-8 纯文本，每行一个词，不加权重、序号或空格。保存后下一次识别生效，无需重启或更新 APK。文件不存在或不可读时继续使用通用词表。
+
+每个词限 2 至 10 个模型词表内的字符。英文字母转为小写，重复、过长和含未知字符的词会跳过。每个角色含内置词最多取前 80 个有效词。比如 C# 用 csharp 提示，识别后再规范为 C#。热词只为模型提供提示，不保证每次命中。优先添加辨识度高的短语，避免为常用同音词添加过多近似写法。
+
+### 语音接口
+
+向 `http://127.0.0.1:18643/api/transcribe` 发送 POST 请求，Content-Type 为 `application/json`，请求结构为 `{"audio":"<Base64 编码的 PCM 数据>","base":"game"}`。可省略 base，指定时只支持 school、game、career。响应中的 `base` 和 `hotword_count` 表示本次选择的角色和加载的有效词数，并非识别命中的词数。使用标准 Base64，不加前缀或换行。音频为 16000 Hz、单声道、有符号 16 位小端 PCM 裸数据，时长 0.3 至 21 秒。请在客户端先转换采样率及声道，裸数据本身不含这些信息。不要传 WAV 文件头、压缩音频或 multipart 表单。
+
+成功返回 `transcript`、音频长度 `duration_ms` 和模型处理耗时 `processing_ms`。未听清或静音时仍返回 HTTP 200，`transcript` 为空且带 `error` 提示，此时不要提交问答。每次只识别一段录音。HTTP 错误消息在 `detail` 字段中。
+
+| HTTP 状态 | 处理方式 |
+| --- | --- |
+| 400 / 413 / 415 | 检查编码、时长和请求类型 |
+| 408 / 429 | 上传超时或识别忙，稍后重试 |
+| 503 | 检查模型和进程，必要时重跑安装脚本并重启 |
 
 ## 本机运行与迁移
 
@@ -61,6 +104,7 @@ POST 需使用 application/json。自由聊用 `POST /api/chat`，请求体示�
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | /api/health | 服务是否就绪 |
+| POST | /api/transcribe | 本机语音转文字，返回 transcript |
 | GET | /api/status | 库、文件、片段数、解析提示和密钥是否已配置 |
 | POST | /api/sync | 请求体为 {}，同步并返回变更统计 |
 | POST | /api/search | 本地检索，返回 sources |

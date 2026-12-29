@@ -1,5 +1,6 @@
 # 第三方来源与修改
 
+* 可选的语音识别服务使用 [FunASR ONNX 0.4.13](https://pypi.org/project/funasr-onnx/0.4.13/) 和 ONNX Runtime。安装脚本从 ModelScope 下载 FSMN-VAD、Contextual Paraformer 和 CT-Transformer，仓库标识与 SHA-256 见 [模型清单](../KnowledgeServer/asr-models.json)。这三个模型不随 APK 或源码分发，使用前请核对各模型的许可。
 * Google GNM 源码（Apache-2.0）来自 https://github.com/google/GNM ，参考提交 69a73d4e70c0daacdb2af9e71cc8e52260868781。
 * Google GNM v4 OpenXR Head 权重来自 https://huggingface.co/google/gnm-v4/resolve/main/v4_0/gnm_openxr_head.npz 。SHA256 为 92b12b276fa9612c529ff58ff68847691ba31ec3551f498f8f7e32a5dc544229。离线转换包括三组身份、镜像坐标、翻转三角形绕序、移除外层眼球面片、添加顶点色、表情法线。包内只使用转换后的网格。GNM 及随附的舌部模型许可见 BuildTemplate/Assets/StreamingAssets/GNM-LICENSE.txt。
 * Google MediaPipe Face Landmarker float16 v1 来自 https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task 。SHA256 为 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff。
