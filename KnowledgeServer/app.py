@@ -106,7 +106,8 @@ def status():
         if pages:
             item['notes']=[s for s in item['notes'] if '页文字过少' not in s]
             item['notes'].append(f'{len(pages)} 页文字较少，建议检查或 OCR。页码为 '+ '、'.join(pages))
-    return dict(bases=BASES,files=files,cloud=bool(KEY),notice=WARNING)
+    return dict(bases=BASES,files=files,cloud=bool(KEY),notice=WARNING,
+                semantic_enabled=speech.dictionary_status()['semantic_enabled'],last_semantic=speech.last_semantic)
 
 
 @app.post('/api/sync')

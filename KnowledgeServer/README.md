@@ -51,7 +51,7 @@ Windows 客户端、Windows Unity 编辑器和 Android 客户端在「智能对�
 
 安装脚本使用 uv 创建独立的 Python 3.11 环境，从 PyPI 安装 FunASR ONNX 运行库，并从 ModelScope 下载模型，按 `asr-models.json` 中的 SHA-256 校验。文件在 `KnowledgeData/asr/` 下，不进入 Git。下载中断可重新运行安装脚本，已校验的文件会跳过。模型加载失败时，可在项目根目录运行 `.\KnowledgeData\asr\.venv\Scripts\python.exe -B -u KnowledgeServer\asr_worker.py` 查看启动错误。看到 ready 后按 Ctrl+C 退出。
 
-识别时只使用本机 CPU。服务通过内存管道将音频交给常驻进程，依次进行 FSMN 语音检测、Contextual Paraformer 中文识别和 CT-Transformer 标点恢复。识别接口不调用 DeepSeek，不写录音文件，也不记录请求正文或转写文本。发送识别后的文字到问答接口是单独的操作。服务只监听本机，勿将整个管理端口直接开放至校园网。
+音频识别使用本机 CPU。服务通过内存管道将音频交给常驻进程，依次进行 FSMN 语音检测、Contextual Paraformer 中文识别和 CT-Transformer 标点恢复。服务器不保存录音，不记录请求正文和转写文字。可选的 DeepSeek 语义纠错只接收文字，先于用户确认和问答发送。服务只监听本机，勿将整个管理端口直接开放至校园网。
 
 ### 三个角色的热词
 
@@ -73,11 +73,24 @@ Windows 和 Android 使用当前角色对应的词表。切换角色后，下一
 
 每个词限 2 至 10 个模型词表内的字符。英文字母转为小写，重复、过长和含未知字符的词会跳过。每个角色含内置词最多取前 80 个有效词。比如 C# 用 csharp 提示，识别后再规范为 C#。热词只为模型提供提示，不保证每次命中。优先添加辨识度高的短语，避免为常用同音词添加过多近似写法。
 
+### DeepSeek 语义纠错
+
+配置了服务器环境变量 `DEEPSEEK_API_KEY` 后，默认开启第四步。查看 [健康检查](http://127.0.0.1:18643/api/health) 中的 `asr.semantic_enabled` 判断是否启用。该字段表示配置状态，不代表云端当前能及时回复。在启动服务的环境里设置 `PRISM_ASR_SEMANTIC=0` 并重启，可单独关闭语义纠错，仍能使用前三步和 DeepSeek 问答。
+
+- Windows 和 Android 共用此功能。专家问答和自由聊都适用。即使选择「先确认」，有疑点的草稿也可能在点击「发送」前发给 DeepSeek，消耗一次 API 额度。取消操作不能撤回已送出的文字。
+- 一轮最多请求一次，只发领域、当前文字草稿、最多 6 个候选替换及位置，不上传音频、文档正文或对话历史。包含常见账号、联系方式或连续长数字等线索的草稿跳过云端检查。过滤并非完整脱敏，敏感场景请关闭此功能。
+- 服务器从当前角色的内置词和自动词典中找同音、近音和少量英文拼写候选。模型只能返回候选编号或 0。只在原句中替换一处，保留其他内容。静音、未指定角色、本地已经纠正、没有候选或草稿不在 4 至 180 字范围内时跳过。没有进入候选表的术语无法通过本步骤纠正。
+- 云端语义纠错最多等待 2 秒，与本地纠错共享自请求开始计时的 4.8 秒预算。超时立即返回提交给 DeepSeek 前的本地草稿，迟到的回复不会覆盖草稿。时间不足、服务异常、限流或返回格式不符时也保留本地结果。云端超时、异常或结果无效后暂停 30 秒。客户端原有 6 秒超时、离线备用机制和正常问答的等待时间保持不变。
+
+管理页刷新后可查看最近一次云端校对状态，也可查看健康检查中的 `asr.last_semantic`。重启后从 `none` 开始，只保留状态，不记录问题。跳过校对时不会清除上次状态。
+
 ### 语音接口
 
 向 `http://127.0.0.1:18643/api/transcribe` 发送 POST 请求，Content-Type 为 `application/json`，请求结构为 `{"audio":"<Base64 编码的 PCM 数据>","base":"game"}`。可省略 base，指定时只支持 school、game、career。响应中的 `base` 和 `hotword_count` 表示本次选择的角色和加载的有效词数，并非识别命中的词数。使用标准 Base64，不加前缀或换行。音频为 16000 Hz、单声道、有符号 16 位小端 PCM 裸数据，时长 0.3 至 21 秒。请在客户端先转换采样率及声道，裸数据本身不含这些信息。不要传 WAV 文件头、压缩音频或 multipart 表单。
 
-成功返回 `transcript`、音频长度 `duration_ms` 和服务端识别总耗时 `processing_ms`。首轮的 `hint_count` 表示有效词表与自动候选的重合数，`dynamic_hint_count` 表示第二轮与动态候选的重合数。`passes` 为有效识别轮数，`corrected` 表示上下文纠错是否改动了首轮文字。未听清或静音时仍返回 HTTP 200，`transcript` 为空且带 `error` 提示，此时不要提交问答。每次只识别一段录音。HTTP 错误消息在 `detail` 字段中。
+响应的 `semantic_status` 中，`corrected` 表示采用了云端建议，`kept` 表示模型选择保留原文，`skipped` 或 `disabled` 表示跳过或关闭。其他状态沿用本地结果，包括 `timeout`、`cooldown`、`busy`、`limited`、`unavailable`、`invalid` 和索引已更新的 `stale`。
+
+成功返回 `transcript`、音频长度 `duration_ms` 和服务端识别总耗时 `processing_ms`。首轮的 `hint_count` 表示有效词表与自动候选的重合数，`dynamic_hint_count` 表示第二轮与动态候选的重合数。`passes` 为有效识别轮数，`corrected` 表示上下文纠错是否改动了首轮文字。未听清或静音时仍返回 HTTP 200，`transcript` 为空且带 `error` 提示，此时不要提交问答。本机模型一次只识别一段录音，等待云端时不占用识别进程。HTTP 错误消息在 `detail` 字段中。
 
 | HTTP 状态 | 处理方式 |
 | --- | --- |
@@ -103,7 +116,7 @@ Python FastAPI 服务只监听 127.0.0.1 的 18643 端口，无需开放防火�
 
 ## 本地接口
 
-POST 需使用 application/json。自由聊用 `POST /api/chat`，请求体示例为 `{"avatar":0,"turns":["你好"]}`。avatar 为 0、1 或 2。turns 为前六轮问答与当前问题组成的字符串数组，长度为 1 到 13 的奇数。问题最多 500 字，旧回答最多 1200 字。响应含 reply 或 error。服务器负责角色提示、模型、密钥和限流，自由聊生成回答时不检索资料。两种问答共用每分钟 12 次的云端请求额度。
+POST 需使用 application/json。自由聊用 `POST /api/chat`，请求体示例为 `{"avatar":0,"turns":["你好"]}`。avatar 为 0、1 或 2。turns 为前六轮问答与当前问题组成的字符串数组，长度为 1 到 13 的奇数。问题最多 500 字，旧回答最多 1200 字。响应含 reply 或 error。服务器负责角色提示、模型、密钥和限流，自由聊生成回答时不检索资料。问答和语义纠错共用每分钟 12 次的云端请求额度。最近一分钟已有 6 次云端请求时跳过语义纠错，为问答保留容量。
 
 知识库问答和检索共用请求结构，例如 `{"base":"game","question":"如何减少 Unity 的 GC 分配？","previous":"","include_examples":false}`。后两个字段可省略，问题最多 360 字。客户端仅在同一知识库追问时传入 previous。
 

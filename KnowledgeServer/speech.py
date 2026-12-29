@@ -10,6 +10,7 @@ import time
 from fastapi import HTTPException, Request
 from hotwords import PROFILES
 from speech_terms import plan, lazy_pinyin
+import speech_semantics
 
 HERE = Path(__file__).resolve().parent
 ENV = HERE.parent / 'KnowledgeData' / 'asr' / '.venv'
@@ -55,9 +56,11 @@ class SpeechService:
         self.process = None
         self.lock = asyncio.Lock()
         self.loaded = False
+        self.last_semantic = 'none'
 
     def dictionary_status(self):
-        return dict(pinyin=lazy_pinyin is not None,
+        return dict(pinyin=lazy_pinyin is not None, semantic_enabled=speech_semantics.ENABLED,
+                    last_semantic=self.last_semantic,
                     auto_terms={k: len(v) for k, v in self.library.speech_terms.items()})
 
     @property
@@ -128,6 +131,7 @@ class SpeechService:
             result.update(transcript=revised, corrected=revised != first)
 
     async def recognize(self, request: Request):
+        started = time.monotonic()
         if self.lock.locked():
             raise HTTPException(429, '语音识别忙，请稍后重试')
         async with self.lock:
@@ -135,7 +139,6 @@ class SpeechService:
                 pcm, base = await asyncio.wait_for(read_audio(request), 10)
             except TimeoutError:
                 raise HTTPException(408, '录音上传超时，请重试') from None
-            started = time.monotonic()
             if not self.ready:
                 await self.start()
             if not self.ready:
@@ -149,13 +152,27 @@ class SpeechService:
                 result.update(passes=1, corrected=False, dynamic_hint_count=0)
                 # Leave headroom for transport within the Unity client's six-second timeout.
                 await self.refine(result, pcm, base, words, started + 4.8)
-                result['processing_ms'] = round((time.monotonic() - started) * 1000)
             except (OSError, ValueError, TimeoutError):
                 self.stop()
                 raise HTTPException(503, '语音识别进程异常，请重试') from None
             except asyncio.CancelledError:
                 self.stop()
                 raise
-            if not result['transcript']:
-                result['error'] = '未检测到清晰语音，请重新说话'
-            return result
+        # Release the local recognizer and drop PCM before waiting on a text-only service.
+        del pcm
+        result['semantic_status'] = 'skipped'
+        if not result['transcript']:
+            result['error'] = '未检测到清晰语音，请重新说话'
+        elif (not result['corrected'] and base and self.library.speech_terms.get(base) is words
+              and not await request.is_disconnected()):
+            revised, status = await speech_semantics.review(base, result['transcript'], words, started + 4.8)
+            if status in ('corrected', 'kept', 'timeout', 'unavailable', 'invalid'):
+                self.last_semantic = status
+            if self.library.speech_terms.get(base) is words:
+                result['semantic_status'] = status
+                if status == 'corrected':
+                    result.update(transcript=revised, corrected=True)
+            else:
+                result['semantic_status'] = 'stale'
+        result['processing_ms'] = round((time.monotonic() - started) * 1000)
+        return result

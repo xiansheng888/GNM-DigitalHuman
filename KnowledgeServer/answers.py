@@ -57,19 +57,40 @@ def retrieve(lib, base, question, previous='', limit=5, include_examples=False):
     return [r for r in results if r['score']>=best*.56][:limit]
 
 
-def completion(messages, **options):
-    # Both entry points consume the same server-side account and rate limit.
+def completion(messages, *, timeout=40, reserve=0, **options):
+    # Optional ASR review leaves capacity for actual questions.
     with lock:
         now=time.monotonic()
         while budget and now-budget[0]>60:
             budget.popleft()
-        if len(budget)>=12:
+        if len(budget)>=12-reserve:
             return None
         budget.append(now)
     payload=dict(model=MODEL,messages=messages,thinking={'type':'disabled'},**options)
     req=Request('https://api.deepseek.com/chat/completions',json.dumps(payload).encode(),
                 {'Authorization':'Bearer '+KEY,'Content-Type':'application/json'})
-    with build_opener(NoRedirect).open(req,timeout=40) as res:
+    if options.get('stream'):
+        req.add_header('Accept','text/event-stream')
+    with build_opener(NoRedirect).open(req,timeout=timeout) as res:
+        if options.get('stream') and res.headers.get_content_type()=='text/event-stream':
+            # Return on the finish event without waiting for the server to close the stream.
+            parts=[]
+            while line:=res.readline(16384):
+                if time.monotonic()-now>timeout:
+                    raise TimeoutError
+                if not line.startswith(b'data:'):
+                    continue
+                data=line[5:].strip()
+                if data==b'[DONE]':
+                    break
+                choices=json.loads(data)['choices']
+                if not choices:
+                    continue
+                item=choices[0]
+                parts.append(item['delta'].get('content') or '')
+                if item.get('finish_reason'):
+                    return dict(finish_reason=item['finish_reason'],message=dict(content=''.join(parts)))
+            raise ValueError('Incomplete response')
         return json.load(res)['choices'][0]
 
 

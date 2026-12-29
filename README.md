@@ -32,6 +32,8 @@
 
 ## 文字与语音对话
 
+**语音草稿与隐私**　配置密钥后默认开启 [DeepSeek 语义纠错](KnowledgeServer/README.md#deepseek-语义纠错)。即使选择「先确认」，有疑点的草稿文字、领域和候选词也可能在发送问题前交给 DeepSeek 校对，消耗 API 额度。校对最多等待 2 秒，超时即返回原草稿，随后 30 秒使用本地结果。设置服务器环境变量 `PRISM_ASR_SEMANTIC=0` 并重启可单独关闭这项功能。
+
 两端都向同一个知识库服务发送问题。自由聊走 `/api/chat`，携带当前问题及最近六轮文字，不检索文档。专家问答走 `/api/ask`，可展示原文出处。只有服务器调用 DeepSeek。请在**服务器**设置环境变量 `DEEPSEEK_API_KEY` 并重启服务，可用 `PRISM_MODEL` 指定模型。
 
 - **Windows** 客户端优先使用知识库服务器的 FunASR。离线备用方案用 Silero VAD 检测人声、whisper.cpp 识别中文，C# 调用系统 SAPI 朗读。需要 AVX2 和简体中文桌面语音包。客户端无需 Python。首次构建会下载并校验约 191 MB 的模型。在 Unity 编辑器中使用识别前，先从仓库根目录运行 `.\Tools\WindowsVoice\prepare.ps1`。
