@@ -31,16 +31,41 @@ namespace DigitalHuman
             public Passage[] sources;
         }
 
-        static readonly HttpClient knowledge = new HttpClient(new HttpClientHandler
+        [Serializable] sealed class ConnectionProfile
         {
-            UseProxy = false,
-            AllowAutoRedirect = false,
-            UseCookies = false
-        })
-        { Timeout = TimeSpan.FromSeconds(55) };
+            public string url, certificate, access;
+        }
+        HttpClient knowledge;
+        string ServiceUrl;
 
-        // Android uses adb reverse for the same loopback address during local development.
-        const string ServiceUrl = "http://127.0.0.1:18643";
+        void ConfigureKnowledge(PortraitStudio owner)
+        {
+#if UNITY_EDITOR
+            string json = PortraitStudio.LocalProfile();
+#else
+            string json = owner.knowledgeProfile;
+#endif
+            var handler = new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false };
+            ServiceUrl = "http://127.0.0.1:18643";
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var profile = JsonUtility.FromJson<ConnectionProfile>(json);
+                var uri = new Uri(profile.url);
+                if (uri.Scheme != Uri.UriSchemeHttps || uri.HostNameType != UriHostNameType.IPv4 ||
+                    uri.Port != 18643 || string.IsNullOrEmpty(profile.certificate) || string.IsNullOrEmpty(profile.access))
+                    throw new InvalidOperationException("Invalid LAN connection profile");
+                ServiceUrl = uri.GetLeftPart(UriPartial.Authority);
+                // Trust only this installation's exact certificate, never a global TLS bypass.
+                handler.ServerCertificateCustomValidationCallback = (message, cert, chain, errors) =>
+                    cert != null && DateTime.Now >= cert.NotBefore && DateTime.Now <= cert.NotAfter &&
+                    Convert.ToBase64String(cert.RawData) == profile.certificate;
+                knowledge = new HttpClient(handler);
+                knowledge.DefaultRequestHeaders.Add("X-Prism-Access", profile.access);
+            }
+            else knowledge = new HttpClient(handler);
+            knowledge.Timeout = TimeSpan.FromSeconds(55);
+        }
+
         [Serializable] sealed class ChatAnswer { public string reply, error; }
         bool expert = true, follow;
         string previousQuestion;
@@ -139,7 +164,7 @@ namespace DigitalHuman
         [Serializable] sealed class TranscribeRequest { public string audio, @base; }
 
         // null means the service is unavailable. A valid empty transcript is silence.
-        static async Task<string> FetchTranscript(string audio, string library, CancellationToken token)
+        async Task<string> FetchTranscript(string audio, string library, CancellationToken token)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(6));
@@ -165,7 +190,7 @@ namespace DigitalHuman
             catch (ArgumentException) { return null; }
         }
 
-        static async Task<string> FetchAnswer(string json, string library, CancellationToken token)
+        async Task<string> FetchAnswer(string json, string library, CancellationToken token)
         {
             bool free = library == null;
             string service = free ? "自由聊" : "知识库";
@@ -173,6 +198,8 @@ namespace DigitalHuman
             {
                 using var body = new StringContent(json, Encoding.UTF8, "application/json");
                 using var response = await knowledge.PostAsync(ServiceUrl + (free ? "/api/chat" : "/api/ask"), body, token).ConfigureAwait(false);
+                if ((int)response.StatusCode == 403)
+                    return Error("访问受限，请检查局域网和客户端版本");
                 if (!response.IsSuccessStatusCode)
                     return Error(free && (int)response.StatusCode == 404
                         ? "服务器版本过旧，请重启新版知识库服务"
@@ -188,7 +215,7 @@ namespace DigitalHuman
                 }
                 var a = JsonUtility.FromJson<Answer>(raw);
                 if (a == null || a.@base != library || string.IsNullOrWhiteSpace(a.answer))
-                    return Error("知识库返回异常，请检查本机服务");
+                    return Error("知识库返回异常，请检查服务器");
                 bool verified = a.status == "answered";
                 bool local = a.status == "local_only" || a.status == "unverified";
                 if (!verified && !local && a.status != "insufficient") return Error("无法识别知识库回复");
@@ -216,11 +243,7 @@ namespace DigitalHuman
             catch (OperationCanceledException) { return Error("服务器请求超时，请稍后重试"); }
             catch (HttpRequestException)
             {
-#if UNITY_ANDROID && !UNITY_EDITOR
-                return Error("服务未连接，请检查电脑服务和 USB 转发");
-#else
-                return Error("服务未连接，请启动 Start-Knowledge.cmd");
-#endif
+                return Error("服务未连接，请检查网络和服务器 " + ServiceUrl);
             }
             catch (Exception) { return Error("服务器响应异常，请检查服务版本"); }
         }

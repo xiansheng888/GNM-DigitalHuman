@@ -9,6 +9,19 @@ using UnityEngine.SceneManagement;
 using static DigitalHuman.StudioColors;
 
 namespace DigitalHuman.Editor {
+    // Only modify Unity's temporary player scene. Never serialize deployment settings into source assets.
+    public sealed class PortraitConnection : UnityEditor.Build.IProcessSceneWithReport {
+        public int callbackOrder => 0;
+        public void OnProcessScene(Scene scene, BuildReport report) {
+            if(report==null || scene.path!=PortraitBuilder.ScenePath)return;
+            string profile=PortraitStudio.LocalProfile();
+            foreach(var root in scene.GetRootGameObjects())
+                foreach(var portrait in root.GetComponentsInChildren<PortraitStudio>(true))
+                    portrait.knowledgeProfile=profile;
+            Debug.Log(string.IsNullOrEmpty(profile)?"Prism connection: local":"Prism connection: LAN HTTPS");
+        }
+    }
+
     public static class PortraitBuilder {
         const string Root="Assets/HotFix/BusinessLogic/DigitalHuman/";
         public const string ScenePath=Root+"_Resources/Portrait.unity";

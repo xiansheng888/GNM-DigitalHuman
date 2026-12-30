@@ -98,6 +98,7 @@ function show(){
  $('#suggest').replaceChildren()
  for(const s of examples[base])add($('#suggest'),'button',s,'text').onclick=()=>{$('#q').value=s;$('#q').focus();if($('#follow'))$('#follow').checked=false}
  $('#live').textContent='● 本机已连接　'+info.files.filter(searchable).length+' 份可检索'
+ $('#live').textContent+=info.client_url?'　客户端 '+info.client_url:'　仅本机'
  $('#privacy').textContent=info.cloud?'查原文只用本机。智能问答会将问题、勾选的上一问和相关片段发给 DeepSeek。':'本地检索可用，智能问答需配置 DeepSeek 密钥。'
  if(info.semantic_enabled){
   const last={corrected:'建议纠正',kept:'建议保留原文',timeout:'超时',unavailable:'服务不可用',invalid:'回复无效'}

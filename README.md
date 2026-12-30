@@ -37,7 +37,7 @@
 两端都向同一个知识库服务发送问题。自由聊走 `/api/chat`，携带当前问题及最近六轮文字，不检索文档。专家问答走 `/api/ask`，可展示原文出处。只有服务器调用 DeepSeek。请在**服务器**设置环境变量 `DEEPSEEK_API_KEY` 并重启服务，可用 `PRISM_MODEL` 指定模型。
 
 - **Windows** 客户端优先使用知识库服务器的 FunASR。离线备用方案用 Silero VAD 检测人声、whisper.cpp 识别中文，C# 调用系统 SAPI 朗读。需要 AVX2 和简体中文桌面语音包。客户端无需 Python。首次构建会下载并校验约 191 MB 的模型。在 Unity 编辑器中使用识别前，先从仓库根目录运行 `.\Tools\WindowsVoice\prepare.ps1`。
-- **Android** 默认把对话录音发往自己的知识库服务器，用 FunASR 和当前角色的热词识别。服务器不可用或超时后，手机会用随包的 Vosk 识别同一段录音。朗读使用手机系统语音引擎。无需导入 DeepSeek 密钥。当前本机调试配置下，自由聊和专家问答都依赖电脑上的服务和 USB 端口转发。
+- **Android** 默认把对话录音发往自己的知识库服务器，用 FunASR 和当前角色的热词识别。服务器不可用或超时后，手机会用随包的 Vosk 识别同一段录音。朗读使用手机系统语音引擎。无需导入 DeepSeek 密钥。配置局域网后手机和 Windows 客户端可直接通过 HTTPS 访问服务器，无需 USB。
 
 首次启用 FunASR，请在 Windows 服务器上按[安装说明](KnowledgeServer/README.md#windows-本地语音识别)运行 `KnowledgeServer/Setup-ASR.cmd` 并重启知识库。服务器在内存中处理录音，不保存音频，也不把录音发送给 DeepSeek。同步文档后，服务器自动提取各角色的术语，结合拼音和本机资料检查语音草稿，有疑点时用动态热词再识别一次。两端都在客户端朗读。用户可以先确认识别文字再发送。收到文字回答后客户端异步朗读，口型跟随播放音量。详见[智能对话使用说明](Tools/智能对话使用说明.md)。
 
@@ -63,7 +63,7 @@ hf download BAAI/bge-small-zh-v1.5 config.json tokenizer.json model.safetensors 
 
 服务结合 SQLite FTS5 关键词检索和 BGE 向量检索。查原文在本机完成。智能问答会将问题、选定的上下文和相关资料片段发送给 DeepSeek 并产生 API 费用，请先确认有权发送这些内容。回答附来源，重要结论请核对原文。
 
-服务器监听本机回环端口 18643。手机使用两种对话模式时都需要用 USB 连接已授权的电脑，再运行 `Connect-Android-Knowledge.cmd`。服务没有多用户访问控制，请勿直接开放至局域网或公网。详见[知识库使用指南](KnowledgeServer/README.md)。
+默认仅开放本机管理及开发接口，手机本机调试可使用 `Connect-Android-Knowledge.cmd` 进行 USB 转发。若要在同一局域网内使用，请先按[配置指南](KnowledgeServer/README.md#局域网客户端)生成本地证书和客户端配置，再打包 Windows 和 Android。安装包包含共享访问凭据，只分发给可信用户。服务器地址更换后请按[更换 IP 步骤](KnowledgeServer/README.md#服务器更换-ip)重新生成配置和打包。
 
 ## 开发和许可
 

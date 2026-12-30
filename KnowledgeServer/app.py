@@ -1,10 +1,13 @@
-"""Single-user knowledge service for the local workstation."""
+"""Loopback management and optional, separate HTTPS client endpoints."""
 from library import Library, BASES
 from answers import KEY, WARNING, ask, chat, retrieve
 from speech import SpeechService
 from pathlib import Path
 from typing import Literal
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
+import ipaddress
+import secrets
+import lan
 import asyncio
 import re
 import sys
@@ -15,7 +18,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-PORT=18643
+PORT=lan.PORT
+LAN=lan.settings()
 URL=f'http://127.0.0.1:{PORT}'
 lib=Library()
 speech=SpeechService(lib)
@@ -27,11 +31,13 @@ async def lifespan(app):
     print(lib.sync(),flush=True)
     loading=asyncio.create_task(speech.warm_up())
     try:
-        print(f'数字人知识库   {URL}   按 Ctrl+C 停止',flush=True)
-        if '--open' in sys.argv:
-            import threading
-            threading.Timer(1,webbrowser.open,args=(URL,)).start()
-        yield
+        async with (lan.serve(client_app,LAN[0]) if LAN else nullcontext()) as client_url:
+            app.state.client_url=client_url
+            print(f'本机管理   {URL}   按 Ctrl+C 停止',flush=True)
+            if '--open' in sys.argv:
+                import threading
+                threading.Timer(1,webbrowser.open,args=(URL,)).start()
+            yield
     finally:
         loading.cancel()
         await asyncio.gather(loading,return_exceptions=True)
@@ -106,7 +112,7 @@ def status():
         if pages:
             item['notes']=[s for s in item['notes'] if '页文字过少' not in s]
             item['notes'].append(f'{len(pages)} 页文字较少，建议检查或 OCR。页码为 '+ '、'.join(pages))
-    return dict(bases=BASES,files=files,cloud=bool(KEY),notice=WARNING,
+    return dict(bases=BASES,files=files,cloud=bool(KEY),notice=WARNING,client_url=app.state.client_url,
                 semantic_enabled=speech.dictionary_status()['semantic_enabled'],last_semantic=speech.last_semantic)
 
 
@@ -135,6 +141,54 @@ def stop(request:Request):
         raise HTTPException(403,'请使用本机停止脚本')
     server.should_exit=True
     return dict(stopping=True)
+
+
+if LAN:
+    address,access=LAN
+    client_app=FastAPI(openapi_url=None,docs_url=None,redoc_url=None)
+    client_app.add_middleware(TrustedHostMiddleware,allowed_hosts=[str(address.ip)])
+
+    @client_app.middleware('http')
+    async def client_access(request:Request,call_next):
+        if (not request.client or ipaddress.ip_address(request.client.host) not in address.network
+                or request.url.scheme!='https' or 'origin' in request.headers):
+            return JSONResponse({'detail':'仅限本地网段客户端'},403)
+        if request.method=='GET' and request.url.path=='/api/health':
+            return JSONResponse({'service':'prism-knowledge','ready':True,'asr_ready':speech.ready})
+        if request.method!='POST' or request.url.path not in ('/api/chat','/api/ask','/api/transcribe'):
+            return JSONResponse({'detail':'未开放该接口'},404)
+        if not secrets.compare_digest(request.headers.get('x-prism-access','').encode(),access.encode()):
+            return JSONResponse({'detail':'客户端未授权'},403)
+        if request.headers.get('content-type','').split(';')[0].strip()!='application/json':
+            return JSONResponse({'detail':'仅接收 JSON'},415)
+        size=request.headers.get('content-length','')
+        if not size.isascii() or not size.isdecimal() or len(size)>7 or int(size)>(
+                900000 if request.url.path=='/api/transcribe' else 131072):
+            return JSONResponse({'detail':'请检查请求大小'},413)
+        response=await call_next(request)
+        response.headers['Cache-Control']='no-store'
+        return response
+
+    client_app.post('/api/chat')(free_chat)
+    client_app.post('/api/transcribe')(transcribe)
+
+    @client_app.post('/api/ask')
+    def client_query(q:Question):
+        result=ask(lib,q.base,q.question,q.previous,False)
+        # Send only the fields displayed by Unity, not whole passages or folder names.
+        verified=result['status']=='answered'
+        sources=[]
+        for row in result['sources']:
+            item=dict(path=Path(row['path']).name,location=row['location'])
+            if verified:
+                item['quote']=row['quote']
+            else:
+                item['body']=row['body'][:180]
+            sources.append(item)
+            if not verified:
+                break
+        result['sources']=sources
+        return result
 
 
 if __name__=='__main__':

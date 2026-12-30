@@ -8,6 +8,34 @@
 4. 追问时勾选「追问时带上上一问」，再把输入框内容换成新问题。页面仅保留上一问，不保存聊天记录。切换库会清空上一问。
 5. 双击 `Stop-Knowledge.cmd` 停止服务，或在启动窗口按 Ctrl+C。关闭网页不会停止服务。重启电脑后需要重新启动。
 
+## 局域网客户端
+
+启动服务后，本机管理页顶部显示局域网客户端地址。若显示「仅本机」，请核对服务器 IPv4 地址、端口占用和启动日志。局域网入口与本机管理入口共用 TCP 18643，但协议和绑定的网卡地址不同。
+
+- 已配置的电脑只需运行 `Start-Knowledge.cmd`。将配套的整个 `Builds/Windows` 目录或 `Builds/Android/Prism.apk` 提供给可信用户。PC、手机和服务器需要在允许的同一 IPv4 子网，网络需允许设备互访。使用校园 Wi-Fi 时请确认没有无线客户端隔离。服务器需开机，配置 DeepSeek 的服务端还需能访问云端。
+- 新部署先安装 `KnowledgeServer/requirements.txt`，在项目根目录运行 `python -B KnowledgeServer/lan.py 10.0.0.20/24`，用有网关的物理网卡地址和实际前缀长度替换示例。建议在路由器固定地址。随后重启服务并运行 `.\Tools\build.ps1 -Platform Both`。编辑器进入运行模式时读取本机配置，打包时仅写入构建副本。若主机防火墙限制入站，仅放行对应本地地址、Python 程序、TCP 18643 和指定来源子网。
+- 局域网使用 `https://服务器IP:18643`，客户端核对打包时固定的证书。仅开放精简的 `GET /api/health` 和需要应用凭据的 `POST /api/ask`、`/api/chat`、`/api/transcribe`。浏览器不会自动信任该自签证书，客户端不需要手工安装证书。管理、文档清单、全文检索、同步和停服仅在服务器本机使用。
+- `KnowledgeData/lan` 是私有部署目录，禁止提交或外发。其中服务端私钥和 DeepSeek 密钥均不打包。客户端携带共享应用凭据，可从安装包提取，不能替代个人登录和角色权限。只在受信任的局域网试用，所有获准客户端共享资料访问范围和 API 额度。不要把该版本的安装包公开发布或设置公网端口转发。
+- 证书有效期两年。更换地址、更新证书或撤销旧安装包权限时，先停止服务器并安全移走原 `KnowledgeData/lan`，重新生成配置、启动服务和打包分发。如需恢复本机开发模式，移走配置后重启并重新打包。
+
+### 服务器更换 IP
+
+只改一处配置来源即可。服务器的 `KnowledgeServer/app.py` 调用 `lan.py` 读取 `KnowledgeData/lan/client.json` 中的 `interface` 来绑定网卡。客户端用同一文件的 `url`、`certificate` 和 `access`。证书包含服务器 IP，所以要重新生成整套配置，不能只编辑 URL。手机或其他客户端自己的 IP 在允许的子网内变化时无需重新打包。
+
+1. 在服务器上运行 `ipconfig`，确认新地址已分配给正确的网卡。子网掩码 `255.255.255.0` 对应 `/24`。先双击根目录的 `Stop-Knowledge.cmd`，等待服务退出。若 Unity 正在播放，请退出播放模式。
+2. 在项目根目录打开 PowerShell。将下面示例地址换成实际 IPv4 和前缀长度。备份目录内含密钥，应保密。
+
+   ```powershell
+   $backup = 'lan-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+   Rename-Item -LiteralPath .\KnowledgeData\lan -NewName $backup -ErrorAction Stop
+   python -B .\KnowledgeServer\lan.py 10.0.0.20/24
+   ```
+
+3. 仅在生成成功后双击 `Start-Knowledge.cmd`。检查本机管理页顶部显示的新 HTTPS 地址。若生成失败，保留备份，检查网卡及前缀后再操作。回退时需恢复原地址和原配置目录。
+4. 在项目根目录执行 `.\Tools\build.ps1 -Platform Both`。分发新的整个 `Builds/Windows` 文件夹，并覆盖安装新的 `Builds/Android/Prism.apk`。之前生成的 ZIP 需重新压缩。若打包机与服务器分开，只将新 `client.json` 安全复制到打包机相同相对位置，私钥留在服务器。
+
+Unity 端可在 `DigitalHuman/GameLogic/PortraitStudio.cs` 的 `LocalProfile()` 查看读取位置，在 `DigitalHuman/Editor/PortraitBuilder.cs` 的 `PortraitConnection` 查看构建时的写入逻辑，在 `DigitalHuman/GameLogic/UI/StudioKnowledge.cs` 的 `ConfigureKnowledge()` 查看运行时连接逻辑。编辑器重新进入播放模式即可读取新配置。保留脚本中的 `127.0.0.1` 用于本机管理及无局域网配置时的开发模式。
+
 ## 资料更新
 
 将可信的本地文档放在项目根目录下的对应目录中，也可创建子目录。修改后点击「同步文档」，或重启服务。新增或修改的文件会重建索引，移走的文件会从索引中移除，未变化的文件会跳过。服务不会写入原文件。同步时查询可能需要等待。
@@ -30,7 +58,7 @@
 ## 数字人专家问答
 
 1. 双击项目根目录的 `Start-Knowledge.cmd`，确认网页可用。Windows 运行 `Builds/Windows/Prism.exe` 或在 UnityProject 中运行 Portrait 场景。自由聊和知识库共用服务器，Windows 和 Android 都优先使用服务器识别，两端均在客户端朗读，关闭数字人窗口不会停止知识库。
-2. 安卓安装 `Builds/Android/Prism.apk`。通过 USB 连接一台已授权调试的手机，双击 `Connect-Android-Knowledge.cmd` 将手机本机的 18643 端口转到电脑。插拔后需要重新连接。仅在可信手机上启用，转发期间手机上的其他程序也可能访问该服务。拔线或运行 `.\Connect-Android-Knowledge.cmd disconnect` 可断开。断开后手机自由聊和查库都不可用。新版无需在手机端配置密钥。
+2. 安卓安装 `Builds/Android/Prism.apk`。局域网版本使用构建时写入的 HTTPS 地址，无需 USB 转发。只有未配置局域网的本机开发版才使用 `Connect-Android-Knowledge.cmd`。
 3. 选择霜白、赤铜或靛蓝，打开「智能对话」，默认分别进入校务管理、游戏开发和就业辅导。点击「填入例题」后可编辑，再点「发送」。也可点「说话」，结束后确认识别文字并发送。查库问题最长 360 字。
 4. 回答下方显示资料文件名和位置，朗读只读正文，最长 320 字。无依据时会提示。若生成服务不可用或引文未通过校验，可能仅展示本机检索片段。可在网页查阅原文。
 5. 「追问关」点亮后下一问会带上该角色上一次有出处的问题，用完自动关闭。「切自由聊」进入原有通用聊天。切换形象或模式都会清空当前记录和草稿，停止播放。已提交给云端的请求无法撤回。
@@ -51,7 +79,7 @@ Windows 客户端、Windows Unity 编辑器和 Android 客户端在「智能对�
 
 安装脚本使用 uv 创建独立的 Python 3.11 环境，从 PyPI 安装 FunASR ONNX 运行库，并从 ModelScope 下载模型，按 `asr-models.json` 中的 SHA-256 校验。文件在 `KnowledgeData/asr/` 下，不进入 Git。下载中断可重新运行安装脚本，已校验的文件会跳过。模型加载失败时，可在项目根目录运行 `.\KnowledgeData\asr\.venv\Scripts\python.exe -B -u KnowledgeServer\asr_worker.py` 查看启动错误。看到 ready 后按 Ctrl+C 退出。
 
-音频识别使用本机 CPU。服务通过内存管道将音频交给常驻进程，依次进行 FSMN 语音检测、Contextual Paraformer 中文识别和 CT-Transformer 标点恢复。服务器不保存录音，不记录请求正文和转写文字。可选的 DeepSeek 语义纠错只接收文字，先于用户确认和问答发送。服务只监听本机，勿将整个管理端口直接开放至校园网。
+音频识别使用本机 CPU。服务通过内存管道将音频交给常驻进程，依次进行 FSMN 语音检测、Contextual Paraformer 中文识别和 CT-Transformer 标点恢复。服务器不保存录音，不记录请求正文和转写文字。可选的 DeepSeek 语义纠错只接收文字，先于用户确认和问答发送。管理页面只在服务器本机提供，局域网客户端使用单独的 HTTPS 入口。
 
 ### 三个角色的热词
 
@@ -106,7 +134,7 @@ Windows 和 Android 使用当前角色对应的词表。切换角色后，下一
 python -B -u KnowledgeServer/app.py
 ```
 
-Python FastAPI 服务只监听 127.0.0.1 的 18643 端口，无需开放防火墙。它面向单人试用，无用户权限区分，本机其他程序也可以访问。请勿将其直接开放给学校网络或公网。Windows 和 Android 的两种对话模式共用此服务。
+管理及文档操作只监听本机回环地址。下面的接口表适用于本机。局域网只提供前文列出的客户端接口。
 
 - SQLite 数据库位于 `KnowledgeData/database/knowledge.sqlite`，含原文片段及向量，按内部文件管理。使用 jieba 分词、中文双字组合与 FTS5 BM25，配合 BGE 512 维向量余弦相似度，根据排名和命中词覆盖率合并结果。暂未在数百份资料上压测。
 - 迁移时备份 documents 和 models，无需复制本机的 runtime 或 database。新电脑用支持 SQLite FTS5 的 Python 3.14 新建虚拟环境，在项目根目录运行 `python -m pip install -r KnowledgeServer/requirements.txt`。需保留三个资料目录。旧版 CentOS 的系统库与 Python 包兼容性尚未验证。

@@ -137,6 +137,7 @@ namespace DigitalHuman {
         }
         public void Build(PortraitStudio s) {
             studio=s;
+            ConfigureKnowledge(s);
             imageType=Type.GetType("CustomImage, Assembly-CSharp",true);
             buttonType=Type.GetType("CustomButton, Assembly-CSharp",true);
             font=s.uiFont?s.uiFont:Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei","Microsoft YaHei UI","Noto Sans CJK SC","Noto Sans CJK","Droid Sans Fallback","Arial"},26);

@@ -49,6 +49,7 @@ namespace DigitalHuman
         void OnDestroy()
         {
             CancelRequest();
+            knowledge?.Dispose();
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             windowsSpeech?.Dispose();
 #endif

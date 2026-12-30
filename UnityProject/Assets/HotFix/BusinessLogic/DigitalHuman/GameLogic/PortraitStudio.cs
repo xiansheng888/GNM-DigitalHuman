@@ -9,6 +9,14 @@ namespace DigitalHuman
     public sealed class PortraitStudio : MonoBehaviour
     {
         public Mesh[] heads;
+        [HideInInspector] public string knowledgeProfile;
+#if UNITY_EDITOR
+        public static string LocalProfile()
+        {
+            var path = Path.GetFullPath(Path.Combine(Application.dataPath, "../../KnowledgeData/lan/client.json"));
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+#endif
         public Font uiFont;
         public TextAsset model;
         public SkinnedMeshRenderer face;
