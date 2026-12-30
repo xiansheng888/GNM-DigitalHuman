@@ -14,25 +14,22 @@
 
 - 已配置的电脑只需运行 `Start-Knowledge.cmd`。将配套的整个 `Builds/Windows` 目录或 `Builds/Android/Prism.apk` 提供给可信用户。PC、手机和服务器需要在允许的同一 IPv4 子网，网络需允许设备互访。使用校园 Wi-Fi 时请确认没有无线客户端隔离。服务器需开机，配置 DeepSeek 的服务端还需能访问云端。
 - 新部署先安装 `KnowledgeServer/requirements.txt`，在项目根目录运行 `python -B KnowledgeServer/lan.py 10.0.0.20/24`，用有网关的物理网卡地址和实际前缀长度替换示例。建议在路由器固定地址。随后重启服务并运行 `.\Tools\build.ps1 -Platform Both`。编辑器进入运行模式时读取本机配置，打包时仅写入构建副本。若主机防火墙限制入站，仅放行对应本地地址、Python 程序、TCP 18643 和指定来源子网。
-- 局域网使用 `https://服务器IP:18643`，客户端核对打包时固定的证书。仅开放精简的 `GET /api/health` 和需要应用凭据的 `POST /api/ask`、`/api/chat`、`/api/transcribe`。浏览器不会自动信任该自签证书，客户端不需要手工安装证书。管理、文档清单、全文检索、同步和停服仅在服务器本机使用。
+- 局域网使用 `https://服务器IP:18643`，新版客户端校验证书有效期和配对时固定的服务器公钥。仅开放精简的 `GET /api/health` 和需要应用凭据的 `POST /api/ask`、`/api/chat`、`/api/transcribe`、`/api/connection`。浏览器不会自动信任该自签证书，客户端不需要手工安装证书。管理、文档清单、全文检索、同步和停服仅在服务器本机使用。
 - `KnowledgeData/lan` 是私有部署目录，禁止提交或外发。其中服务端私钥和 DeepSeek 密钥均不打包。客户端携带共享应用凭据，可从安装包提取，不能替代个人登录和角色权限。只在受信任的局域网试用，所有获准客户端共享资料访问范围和 API 额度。不要把该版本的安装包公开发布或设置公网端口转发。
-- 证书有效期两年。更换地址、更新证书或撤销旧安装包权限时，先停止服务器并安全移走原 `KnowledgeData/lan`，重新生成配置、启动服务和打包分发。如需恢复本机开发模式，移走配置后重启并重新打包。
+- 证书有效期两年，续签时对原 IP 执行下面的换址命令即可。更换私钥或访问凭据才需要把原配置安全移走，重新生成配置并打包分发。首次升级需同时更新服务和客户端，已有环境请将管理页依赖 `qrcode==8.2` 安装到 `KnowledgeData/runtime`。
 
 ### 服务器更换 IP
 
-只改一处配置来源即可。服务器的 `KnowledgeServer/app.py` 调用 `lan.py` 读取 `KnowledgeData/lan/client.json` 中的 `interface` 来绑定网卡。客户端用同一文件的 `url`、`certificate` 和 `access`。证书包含服务器 IP，所以要重新生成整套配置，不能只编辑 URL。手机或其他客户端自己的 IP 在允许的子网内变化时无需重新打包。
-
-1. 在服务器上运行 `ipconfig`，确认新地址已分配给正确的网卡。子网掩码 `255.255.255.0` 对应 `/24`。先双击根目录的 `Stop-Knowledge.cmd`，等待服务退出。若 Unity 正在播放，请退出播放模式。
-2. 在项目根目录打开 PowerShell。将下面示例地址换成实际 IPv4 和前缀长度。备份目录内含密钥，应保密。
+1. 在服务器上运行 `ipconfig`，确认新地址已分配给正确的网卡。子网掩码 `255.255.255.0` 对应 `/24`。双击根目录的 `Stop-Knowledge.cmd`，等待服务退出。安全备份整个 `KnowledgeData/lan`，保留原目录和私钥。
+2. 在项目根目录打开 PowerShell，将下面示例换成实际 IPv4 和前缀长度。命令检查本机网卡、原证书与私钥，保留服务器身份和访问凭据，重签新地址的证书并更新配置。
 
    ```powershell
-   $backup = 'lan-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-   Rename-Item -LiteralPath .\KnowledgeData\lan -NewName $backup -ErrorAction Stop
-   python -B .\KnowledgeServer\lan.py 10.0.0.20/24
+   python -B .\KnowledgeServer\lan.py --move 10.0.0.20/24
    ```
 
-3. 仅在生成成功后双击 `Start-Knowledge.cmd`。检查本机管理页顶部显示的新 HTTPS 地址。若生成失败，保留备份，检查网卡及前缀后再操作。回退时需恢复原地址和原配置目录。
-4. 在项目根目录执行 `.\Tools\build.ps1 -Platform Both`。分发新的整个 `Builds/Windows` 文件夹，并覆盖安装新的 `Builds/Android/Prism.apk`。之前生成的 ZIP 需重新压缩。若打包机与服务器分开，只将新 `client.json` 安全复制到打包机相同相对位置，私钥留在服务器。
+3. 若防火墙限制了本地地址或来源子网，同步更新 TCP 18643 的对应入站规则。双击 `Start-Knowledge.cmd`，刷新[本机管理页](http://127.0.0.1:18643/)，确认顶部显示新地址。
+4. PC 和手机在「服务器设置」输入新 IP 或完整 HTTPS 地址，点击「测试连接」后「保存」。手机也可点「扫码配置」，扫描管理页「手机扫码」显示的二维码，自动测试通过后点「保存」。二维码仅包含格式标识和地址，不包含访问凭据。扫码图像仅在手机内存解码。
+5. 保存会重新验证，成功后本机立即生效，重启后沿用。失败、取消或只测试均不切换。「恢复默认」填回安装包预设地址，仍需验证并保存。仅允许已配对的私网 IPv4 和固定端口 18643。知识库、自由对话和 FunASR 共享地址。客户端自己的 IP 在允许子网内变化无需修改。
 
 Unity 端可在 `DigitalHuman/GameLogic/PortraitStudio.cs` 的 `LocalProfile()` 查看读取位置，在 `DigitalHuman/Editor/PortraitBuilder.cs` 的 `PortraitConnection` 查看构建时的写入逻辑，在 `DigitalHuman/GameLogic/UI/StudioKnowledge.cs` 的 `ConfigureKnowledge()` 查看运行时连接逻辑。编辑器重新进入播放模式即可读取新配置。保留脚本中的 `127.0.0.1` 用于本机管理及无局域网配置时的开发模式。
 

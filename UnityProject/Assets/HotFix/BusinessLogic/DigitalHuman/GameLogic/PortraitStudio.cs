@@ -171,6 +171,10 @@ namespace DigitalHuman
 #endif
             OpenDevice(video);
         }
+        internal void ResumeTracking(string device)
+        {
+            if (!Tracking && !requesting && device != null) OpenDevice(true, device);
+        }
         void OpenDevice(bool video, string selected = null)
         {
             Notice = null;

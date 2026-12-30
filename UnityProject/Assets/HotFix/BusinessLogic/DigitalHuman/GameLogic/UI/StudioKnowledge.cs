@@ -55,10 +55,17 @@ namespace DigitalHuman
                     uri.Port != 18643 || string.IsNullOrEmpty(profile.certificate) || string.IsNullOrEmpty(profile.access))
                     throw new InvalidOperationException("Invalid LAN connection profile");
                 ServiceUrl = uri.GetLeftPart(UriPartial.Authority);
-                // Trust only this installation's exact certificate, never a global TLS bypass.
+                defaultUrl = ServiceUrl;
+                using (var original = new System.Security.Cryptography.X509Certificates.X509Certificate2(Convert.FromBase64String(profile.certificate)))
+                {
+                    trustedKey = original.GetPublicKeyString();
+                    addressPref = "Prism.Server." + trustedKey.Substring(trustedKey.Length - 48);
+                }
+                if (TryAddress(PlayerPrefs.GetString(addressPref, ""), out var saved)) ServiceUrl = saved;
+                // IP changes reissue the certificate under the same deployment RSA key.
                 handler.ServerCertificateCustomValidationCallback = (message, cert, chain, errors) =>
                     cert != null && DateTime.Now >= cert.NotBefore && DateTime.Now <= cert.NotAfter &&
-                    Convert.ToBase64String(cert.RawData) == profile.certificate;
+                    cert.GetKeyAlgorithm() == "1.2.840.113549.1.1.1" && cert.GetPublicKeyString() == trustedKey;
                 knowledge = new HttpClient(handler);
                 knowledge.DefaultRequestHeaders.Add("X-Prism-Access", profile.access);
             }

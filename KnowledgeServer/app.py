@@ -14,7 +14,7 @@ import sys
 import webbrowser
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -104,6 +104,15 @@ async def transcribe(request:Request):
     return await speech.recognize(request)
 
 
+@app.get('/api/connection-qr')
+def connection_qr():
+    if not app.state.client_url:
+        raise HTTPException(404, '局域网入口未启动')
+    import qrcode
+    from qrcode.image.svg import SvgPathFillImage
+    code=qrcode.make('prism-lan:1:'+app.state.client_url, image_factory=SvgPathFillImage)
+    return Response(code.to_string(),media_type='image/svg+xml')
+
 @app.get('/api/status')
 def status():
     files=lib.inventory()
@@ -155,7 +164,7 @@ if LAN:
             return JSONResponse({'detail':'仅限本地网段客户端'},403)
         if request.method=='GET' and request.url.path=='/api/health':
             return JSONResponse({'service':'prism-knowledge','ready':True,'asr_ready':speech.ready})
-        if request.method!='POST' or request.url.path not in ('/api/chat','/api/ask','/api/transcribe'):
+        if request.method!='POST' or request.url.path not in ('/api/chat','/api/ask','/api/transcribe','/api/connection'):
             return JSONResponse({'detail':'未开放该接口'},404)
         if not secrets.compare_digest(request.headers.get('x-prism-access','').encode(),access.encode()):
             return JSONResponse({'detail':'客户端未授权'},403)
@@ -171,6 +180,10 @@ if LAN:
 
     client_app.post('/api/chat')(free_chat)
     client_app.post('/api/transcribe')(transcribe)
+
+    @client_app.post('/api/connection')
+    def connection():
+        return dict(service='prism-knowledge',ready=True,asr_ready=speech.ready)
 
     @client_app.post('/api/ask')
     def client_query(q:Question):

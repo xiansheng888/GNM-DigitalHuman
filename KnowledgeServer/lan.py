@@ -74,7 +74,7 @@ async def serve(app, addr):
             await task
 
 
-def provision(value):
+def provision(value, move=False):
     import datetime as dt
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -82,12 +82,23 @@ def provision(value):
     from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 
     addr = interface(value)
-    if PROFILE.exists() or KEY.exists() or CERT.exists():
-        raise SystemExit('已有局域网配置。若要换地址，请先备份并移走 KnowledgeData/lan 后重新生成和打包。')
+    if not move and (PROFILE.exists() or KEY.exists() or CERT.exists()):
+        raise SystemExit('已有局域网配置。若要换地址，请停服后使用 --move 保留客户端配对。')
     with socket.socket() as check:
         check.bind((str(addr.ip), 0))
     DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    if move:
+        current = settings()
+        if not current or not KEY.is_file():
+            raise SystemExit('缺少原局域网配置或私钥，无法保留配对。')
+        access = current[1]
+        key = serialization.load_pem_private_key(KEY.read_bytes(), password=None)
+        old_cert = CERT.read_bytes()
+        if x509.load_pem_x509_certificate(old_cert).public_key().public_numbers() != key.public_key().public_numbers():
+            raise SystemExit('原证书与私钥不匹配，配置未修改。')
+    else:
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        access = secrets.token_urlsafe(32)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, str(addr.ip))])
     now = dt.datetime.now(dt.timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
@@ -97,14 +108,27 @@ def provision(value):
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), True)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), False)
             .sign(key, hashes.SHA256()))
-    KEY.touch(mode=0o600, exist_ok=False)
-    KEY.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                      serialization.NoEncryption()))
-    CERT.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    if not move:
+        KEY.touch(mode=0o600, exist_ok=False)
+        KEY.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                          serialization.NoEncryption()))
     url = f'https://{addr.ip}:{PORT}'
-    profile = dict(interface=str(addr), url=url, access=secrets.token_urlsafe(32),
+    profile = dict(interface=str(addr), url=url, access=access,
                    certificate=base64.b64encode(cert.public_bytes(serialization.Encoding.DER)).decode('ascii'))
-    PROFILE.write_text(json.dumps(profile), encoding='utf8')
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=DIRECTORY) as temp:
+        staged = Path(temp)
+        (staged / PROFILE.name).write_text(json.dumps(profile), encoding='utf8')
+        (staged / CERT.name).write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        if move:
+            (staged / 'old.pem').write_bytes(old_cert)
+        (staged / CERT.name).replace(CERT)
+        try:
+            (staged / PROFILE.name).replace(PROFILE)
+        except OSError:
+            if move:
+                (staged / 'old.pem').replace(CERT)
+            raise
     print('已生成客户端连接配置', url, '允许子网', addr.network)
 
 
@@ -112,4 +136,6 @@ if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('address', help='局域网地址及掩码长度')
-    provision(parser.parse_args().address)
+    parser.add_argument('--move', action='store_true', help='保留原私钥和访问凭据，更换地址或续签证书')
+    args = parser.parse_args()
+    provision(args.address, args.move)

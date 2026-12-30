@@ -33,10 +33,23 @@ summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
 .note{font-size:13px;color:#895426}#thread{color:#586976;overflow-wrap:anywhere}#thread label{font-size:14px}
 #reply:empty,#thread:empty{display:none}
 @media(max-width:650px){nav{gap:6px}nav button{padding:12px 6px;text-align:center}nav strong{font-size:16px}nav b{display:none}small{font-size:12px}section,article,details{padding:16px}header>div{gap:6px}h1{font-size:19px}}
+#pair{border:0;border-radius:18px;padding:28px;text-align:center;color:#102d39;width:min(440px,94vw)}
+#pair::backdrop{background:#071c2eb3}
+#pair img{display:block;width:min(320px,100%);margin:12px auto}
+#pair strong{display:block;color:#007965;margin-bottom:12px}
+#pair button{margin-top:20px;min-width:140px}
 </style>
 <header><div><h1>数字人知识库</h1><span id="live">正在连接本机服务…</span></div></header>
 <main>
-<div class="row"><h2>选择知识库</h2><button id="sync">同步文档</button></div>
+<div class="row"><h2>选择知识库</h2><div><button id="qr" hidden>手机扫码</button> <button id="sync">同步文档</button></div></div>
+<dialog id="pair" aria-labelledby="pairTitle">
+<h2 id="pairTitle">连接到这台知识库服务器</h2>
+<img alt="二维码加载失败，请手动输入下方地址">
+<strong></strong>
+<p>在手机上打开「服务器设置」→「扫码配置」<br>测试通过后，点击「保存」。</p>
+<small>仅包含局域网地址，无需使用微信或系统相机。</small>
+<form method="dialog"><button>关闭</button></form>
+</dialog>
 <nav aria-label="选择知识库"></nav>
 <section>
 <h2 id="title">查阅资料</h2>
@@ -63,6 +76,11 @@ async function api(name,data){
  const r=await fetch('/api/'+name,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
  if(!r.ok)throw Error(r.status===409?'同步失败，请检查目录和文件，当前仍使用旧索引。':'服务没有完成请求，请查看服务窗口。')
  return r.json()
+}
+$('#qr').onclick=()=>{
+ $('#pair strong').textContent=info.client_url
+ $('#pair img').src='/api/connection-qr?address='+encodeURIComponent(info.client_url)
+ $('#pair').showModal()
 }
 function lock(value){
  busy=value;document.querySelectorAll('button').forEach(b=>b.disabled=busy)
@@ -99,6 +117,7 @@ function show(){
  for(const s of examples[base])add($('#suggest'),'button',s,'text').onclick=()=>{$('#q').value=s;$('#q').focus();if($('#follow'))$('#follow').checked=false}
  $('#live').textContent='● 本机已连接　'+info.files.filter(searchable).length+' 份可检索'
  $('#live').textContent+=info.client_url?'　客户端 '+info.client_url:'　仅本机'
+ $('#qr').hidden=!info.client_url
  $('#privacy').textContent=info.cloud?'查原文只用本机。智能问答会将问题、勾选的上一问和相关片段发给 DeepSeek。':'本地检索可用，智能问答需配置 DeepSeek 密钥。'
  if(info.semantic_enabled){
   const last={corrected:'建议纠正',kept:'建议保留原文',timeout:'超时',unavailable:'服务不可用',invalid:'回复无效'}

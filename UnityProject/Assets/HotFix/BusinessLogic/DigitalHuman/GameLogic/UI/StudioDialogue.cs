@@ -48,6 +48,7 @@ namespace DigitalHuman
 #endif
         void OnDestroy()
         {
+            CloseConnection();
             CancelRequest();
             knowledge?.Dispose();
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
@@ -283,6 +284,7 @@ namespace DigitalHuman
 #if UNITY_ANDROID && !UNITY_EDITOR
         void OnApplicationPause(bool paused)
         {
+            if(paused && scanPanel && scanPanel.gameObject.activeSelf) StopScan(false);
             if(paused && (capturing || decoding))CancelRecording();
         }
 #endif

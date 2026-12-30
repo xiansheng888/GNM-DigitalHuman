@@ -172,7 +172,9 @@ namespace DigitalHuman {
                     frame.text=s.Look.WaistUp?"切换近景":"切换半身";
                 });
             }
+            var connectionButton=Choice("服务器设置",48,119,180,OpenConnection,()=>false).transform.parent.gameObject;
             DevicePanel();
+            refresh.Add(()=>connectionButton.SetActive(!devices.gameObject.activeSelf));
             Choice("睁眼校准",1052,515,180,s.CalibrateEyes,()=>s.Calibrating);
             Choice("切换光强",1052,445,180,s.AdjustLight,()=>false);
             Choice("摄像头",288,598,164,s.ToggleCamera,()=>s.Tracking);
@@ -184,12 +186,14 @@ namespace DigitalHuman {
             level=Box("RMS",468,648,0,4);
             Fill(level,Hex("318278"));
             Label("对话录音发往知识库服务器识别，失败时转为本机识别",340,662,600,30,16,Muted,null,true);
+            BuildConnection();
         }
         void Update(){
             var safe=Screen.safeArea;
             canvas.scaleFactor=Mathf.Max(.1f,Mathf.Min(safe.width/1280,safe.height/720));
             panel.anchoredPosition=(safe.center-new Vector2(Screen.width,Screen.height)*.5f)/canvas.scaleFactor;
             UpdateDialogue();
+            UpdateConnection();
             foreach(var repaint in refresh) repaint();
             state.text=studio.State;
             UpdateDevices();

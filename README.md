@@ -63,7 +63,7 @@ hf download BAAI/bge-small-zh-v1.5 config.json tokenizer.json model.safetensors 
 
 服务结合 SQLite FTS5 关键词检索和 BGE 向量检索。查原文在本机完成。智能问答会将问题、选定的上下文和相关资料片段发送给 DeepSeek 并产生 API 费用，请先确认有权发送这些内容。回答附来源，重要结论请核对原文。
 
-默认仅开放本机管理及开发接口，手机本机调试可使用 `Connect-Android-Knowledge.cmd` 进行 USB 转发。若要在同一局域网内使用，请先按[配置指南](KnowledgeServer/README.md#局域网客户端)生成本地证书和客户端配置，再打包 Windows 和 Android。安装包包含共享访问凭据，只分发给可信用户。服务器地址更换后请按[更换 IP 步骤](KnowledgeServer/README.md#服务器更换-ip)重新生成配置和打包。
+默认仅开放本机管理及开发接口，手机本机调试可使用 `Connect-Android-Knowledge.cmd` 进行 USB 转发。若要在同一局域网内使用，请先按[配置指南](KnowledgeServer/README.md#局域网客户端)生成本地证书和客户端配置，再打包 Windows 和 Android。安装包包含共享访问凭据，只分发给可信用户。服务器地址更换后请按[更换 IP 步骤](KnowledgeServer/README.md#服务器更换-ip)保留配对并更新地址。PC 和 Android 可在「服务器设置」输入新 IP，Android 还可扫描管理页提供的二维码，验证并保存后无需重新打包。
 
 ## 开发和许可
 
